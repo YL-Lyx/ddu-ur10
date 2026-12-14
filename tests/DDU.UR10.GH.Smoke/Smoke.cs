@@ -33,6 +33,7 @@ internal static class Smoke
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         var sw = Stopwatch.StartNew();
         using var core = new RhinoCore(["/nosplash"], WindowStyle.NoWindow);
+        if (args.Length >= 2 && args[0] == "--write-example") return Example.Write(args[1]);
         Console.WriteLine($"Rhino {RhinoApp.Version} started headless in {sw.ElapsedMilliseconds} ms");
         if (!args.Contains("--no-robots"))
         {

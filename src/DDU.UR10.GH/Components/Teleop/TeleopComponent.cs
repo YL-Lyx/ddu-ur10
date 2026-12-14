@@ -39,6 +39,7 @@ public sealed class TeleopComponent : GH_Component
     bool showCell = true;
     bool awake;
     bool confirmPending;
+    bool confirmDeclined;   // "No" to the cell question: not asked again until Run goes off and on
     readonly object logGate = new();
     readonly List<TeleopMessage> recent = [];
     double[]? idleJoints;                           // drawn while not running
@@ -129,6 +130,7 @@ public sealed class TeleopComponent : GH_Component
         if (!run)
         {
             StopSession();
+            confirmDeclined = false;
             cell = effective;
             scene = TeleopDisplay.BuildCell(effective, extra, units);
             bounds = TeleopDisplay.Bounds(effective, extra, units);
@@ -145,6 +147,16 @@ public sealed class TeleopComponent : GH_Component
             StopSession();
             Message = "Real: refused";
             da.SetData(3, realProblem);
+            return;
+        }
+        if (mode == TeleopMode.Real && effective is { ConfirmedByUser: false } && confirmDeclined)
+        {
+            StopSession();
+            Message = "Real: off";
+            string off = $"Real mode is off: you answered that the limits of cell {effective.Name} do not describe the real cell. " +
+                         "Correct the cell file (right-click UR Cell), then set Run to false and true again.";
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, off);
+            da.SetData(3, off);
             return;
         }
         if (mode == TeleopMode.Real && effective is { ConfirmedByUser: false })
@@ -324,6 +336,7 @@ public sealed class TeleopComponent : GH_Component
                     try { c.Save(); }
                     catch (Exception e) { MessageBox.Show("Could not save the cell file: " + e.Message, "UR Teleop"); }
                 }
+                else confirmDeclined = true;
             }
             finally
             {

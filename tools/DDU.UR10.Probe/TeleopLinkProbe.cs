@@ -27,6 +27,15 @@ internal static class TeleopLinkProbe
         }
         Console.WriteLine($"robot:       {s.RobotModeName}, safety {s.SafetyModeName}, runtime {s.RuntimeStateName}");
         Console.WriteLine("joints deg:  " + string.Join(" ", s.Q.Select(x => (x * 180 / Math.PI).ToString("F3"))));
+        Console.WriteLine($"at rest:     {(s.Qd.Max(Math.Abs) < 1e-3 ? "yes" : "NO")} (max joint speed {s.Qd.Max(Math.Abs):F4} rad/s)");
+        try
+        {
+            var cell = CellConfig.LoadByName("Ginger");
+            var past = new CellLimits(cell).Violations(s.Q);
+            Console.WriteLine($"cell limits: {(past.Count == 0 ? "inside all of Ginger's limits" : "PAST " + string.Join(", ", past))}" +
+                              $"; cell confirmed for real mode: {(cell.ConfirmedByUser ? "yes" : "not yet")}");
+        }
+        catch (Exception e) { Console.WriteLine("cell limits: " + e.Message); }
         var (first, last) = link.History.Range;
         Console.WriteLine($"history:     {Core.Time.MonoClock.SecondsBetween(first, last):F2} s, rate {link.Controller.Reader.Stats.RateHz:F1} Hz");
 
