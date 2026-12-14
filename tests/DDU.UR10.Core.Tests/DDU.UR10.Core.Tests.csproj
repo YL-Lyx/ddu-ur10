@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Run with "dotnet run" on this project; an optional test-name filter goes after a double dash. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>DDU.UR10.Core.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\DDU.UR10.Core\DDU.UR10.Core.csproj" />
+    <ProjectReference Include="..\DDU.UR10.TestKit\DDU.UR10.TestKit.csproj" />
+  </ItemGroup>
+</Project>

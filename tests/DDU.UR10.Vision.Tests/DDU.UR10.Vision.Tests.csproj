@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Owned by the vision session. Run with "dotnet run" on this project; an optional test-name filter goes after a double dash. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>DDU.UR10.Vision.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\DDU.UR10.Vision\DDU.UR10.Vision.csproj" />
+    <ProjectReference Include="..\DDU.UR10.TestKit\DDU.UR10.TestKit.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,9 @@
+* text=auto
+*.cs text diff=csharp
+*.sln text eol=crlf
+*.csproj text
+*.md text
+*.png binary
+*.3dm binary
+*.gha binary
+*.dll binary

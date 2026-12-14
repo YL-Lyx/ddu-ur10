@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Grasshopper plugin: builds DDU_UR10.gha into artifacts/plugin/<Configuration>/.
+       Components/Teleop/ belongs to the teleop session, Components/Vision/ to the vision session.
+       SDK-style globbing: new .cs files are picked up without editing this file. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>DDU_UR10</AssemblyName>
+    <RootNamespace>DDU.UR10.GH</RootNamespace>
+    <TargetExt>.gha</TargetExt>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <OutDir>$(PluginOutDir)</OutDir>
+    <!-- RhinoCommon is Windows-only in this build; platform analyzer warnings add nothing here. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="RhinoCommon">
+      <HintPath>$(RhinoSystemDir)\RhinoCommon.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Rhino.UI">
+      <HintPath>$(RhinoSystemDir)\Rhino.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Eto">
+      <HintPath>$(RhinoSystemDir)\Eto.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Grasshopper">
+      <HintPath>$(GrasshopperDir)\Grasshopper.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GH_IO">
+      <HintPath>$(GrasshopperDir)\GH_IO.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DDU.UR10.Core\DDU.UR10.Core.csproj" />
+    <ProjectReference Include="..\DDU.UR10.Vision\DDU.UR10.Vision.csproj" />
+  </ItemGroup>
+</Project>

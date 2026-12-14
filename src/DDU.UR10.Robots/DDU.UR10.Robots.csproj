@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Robots 2.x adapter. Loaded by DDU_UR10.gha only when Robots 2.x is present (see GH/Bridge/RobotsBridge.cs).
+       Must not reference DDU_UR10.gha. Robots, RhinoCommon and Grasshopper come from the installed copies and are
+       never shipped. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>DDU.UR10.Robots</AssemblyName>
+    <RootNamespace>DDU.UR10.RobotsAdapter</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <OutDir>$(PluginOutDir)</OutDir>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="RhinoCommon">
+      <HintPath>$(RhinoSystemDir)\RhinoCommon.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Grasshopper">
+      <HintPath>$(GrasshopperDir)\Grasshopper.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GH_IO">
+      <HintPath>$(GrasshopperDir)\GH_IO.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Robots">
+      <HintPath>$(RobotsDir)\Robots.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Robots.Grasshopper">
+      <HintPath>$(RobotsDir)\Robots.gha</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Rhino-free core: pad, teleop, limits, servo, RTDE, Modbus, kinematics, joint history, shared clock.
+       Must never reference RhinoCommon, Grasshopper or Robots, so it can be tested outside Rhino. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>DDU.UR10.Core</RootNamespace>
+    <AssemblyName>DDU.UR10.Core</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DDU.UR10.Core.Tests" />
+  </ItemGroup>
+</Project>
