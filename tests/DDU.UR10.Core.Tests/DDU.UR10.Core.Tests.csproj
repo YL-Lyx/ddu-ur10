@@ -10,4 +10,8 @@
     <ProjectReference Include="..\..\src\DDU.UR10.Core\DDU.UR10.Core.csproj" />
     <ProjectReference Include="..\DDU.UR10.TestKit\DDU.UR10.TestKit.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Reference values from the ROS Python code (Data/limits_ref.py, run in WSL). -->
+    <None Include="Data\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

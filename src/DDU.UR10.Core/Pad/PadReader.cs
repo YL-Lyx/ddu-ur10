@@ -20,7 +20,7 @@ public readonly record struct PadStats(double RateHz, double MaxGapMs, long Acce
 /// A report that repeats the previous sensor timestamp (USB and Bluetooth full mode) is not fresh and is not accepted.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class PadReader : IDisposable
+public sealed class PadReader : IPadSource
 {
     readonly object gate = new();
     CancellationTokenSource? cancel;
