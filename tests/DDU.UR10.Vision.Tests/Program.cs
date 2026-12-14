@@ -6,6 +6,21 @@ using DDU.UR10.Vision.Tests;
 // dotnet run -- robot <ip> <seconds> [--state <folder>]   live read-only check: camera frames located in the RTDE joint history
 // dotnet run -- qr <L|M|Q|H> <mask> <text>   QR matrix as 0/1 rows, for conformance/qr_check.py
 // dotnet run -- firewall <program path> [port]   read-only firewall check for incoming phone connections
+// The ONNX Runtime adapter is found where the plugin's development build finds it: artifacts\vision\<Configuration>.
+if (Environment.GetEnvironmentVariable("DDU_UR10_VISION_RUNTIME") is null)
+{
+    for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        if (File.Exists(Path.Combine(dir.FullName, "DDU.UR10.sln")))
+        {
+#if DEBUG
+            const string config = "Debug";
+#else
+            const string config = "Release";
+#endif
+            Environment.SetEnvironmentVariable("DDU_UR10_VISION_RUNTIME", Path.Combine(dir.FullName, "artifacts", "vision", config));
+            break;
+        }
+}
 if (args.Length > 0 && args[0] == "hub") return HubHost.Run(args[1..]);
 if (args.Length > 0 && args[0] == "robot") return RobotCameraCheck.Run(args[1..]);
 if (args.Length >= 4 && args[0] == "qr")

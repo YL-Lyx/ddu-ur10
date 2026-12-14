@@ -13,6 +13,8 @@
     <!-- The phone page and the preview page are served from the assembly: no files next to the plugin. -->
     <EmbeddedResource Include="Web\phone.html" LogicalName="DDU.UR10.Vision.Web.phone.html" />
     <EmbeddedResource Include="Web\panel.html" LogicalName="DDU.UR10.Vision.Web.panel.html" />
+    <!-- The model list compiled into the plugin (COMPONENTS.md section 3.1). -->
+    <EmbeddedResource Include="Models\catalog.json" LogicalName="DDU.UR10.Vision.Models.catalog.json" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\DDU.UR10.Core\DDU.UR10.Core.csproj" />
