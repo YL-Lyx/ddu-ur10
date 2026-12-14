@@ -30,14 +30,14 @@ internal sealed class PairingWindow : Form
         Padding = new Padding(16);
         BackgroundColor = Colors.White;
         _timer = new UITimer { Interval = 1.0 };
-        _timer.Elapsed += (_, _) => Refresh();
+        _timer.Elapsed += (_, _) => Rebuild();
         Shown += (_, _) => _timer.Start();
         Closed += (_, _) =>
         {
             _timer.Stop();
             if (open == this) open = null;
         };
-        Refresh();
+        Rebuild();
     }
 
     public static void ShowFor(CameraComponent owner)
@@ -53,7 +53,7 @@ internal sealed class PairingWindow : Form
         open.Show();
     }
 
-    void Refresh()
+    void Rebuild()
     {
         var hub = CameraService.Current;
         string key = hub is null ? "off" : hub.Stage + "|" + hub.Pin + "|" + string.Join("|", hub.PairingUrls.Select(u => u.Url));
