@@ -109,4 +109,38 @@ public static class RtdeProtocol
         "VECTOR6D" or "VECTOR6INT32" or "VECTOR6UINT32" => 6,
         _ => 1,
     };
+
+    /// <summary>Encodes one scalar input value. Integer types need an integral value in range.
+    /// Returns the number of bytes written. Vector types are not used for inputs and are refused.</summary>
+    public static int Encode(string type, double value, Span<byte> into)
+    {
+        switch (type)
+        {
+            case "DOUBLE":
+                BinaryPrimitives.WriteDoubleBigEndian(into, value);
+                return 8;
+            case "INT32":
+                BinaryPrimitives.WriteInt32BigEndian(into, (int)Integral(value, int.MinValue, int.MaxValue, type));
+                return 4;
+            case "UINT32":
+                BinaryPrimitives.WriteUInt32BigEndian(into, (uint)Integral(value, 0, uint.MaxValue, type));
+                return 4;
+            case "UINT64":
+                BinaryPrimitives.WriteUInt64BigEndian(into, (ulong)Integral(value, 0, 9007199254740992.0, type));
+                return 8;
+            case "BOOL":
+            case "UINT8":
+                into[0] = (byte)Integral(value, 0, 255, type);
+                return 1;
+            default:
+                throw new NotSupportedException($"RTDE type {type} cannot be written as an input.");
+        }
+    }
+
+    static double Integral(double value, double min, double max, string type)
+    {
+        if (value != Math.Floor(value) || value < min || value > max)
+            throw new ArgumentOutOfRangeException(nameof(value), value, $"Not a valid {type} value.");
+        return value;
+    }
 }
