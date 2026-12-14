@@ -48,7 +48,12 @@ internal static partial class Smoke
         try
         {
             if (args is ["--robots-example", var source, var dest]) RobotsExample(source, dest);
-            else Body(RobotsBridge.Current is not null);
+            else if (args.Contains("--agent")) Agent();
+            else
+            {
+                Body(RobotsBridge.Current is not null);
+                Agent();
+            }
         }
         catch (Exception e)
         {

@@ -7,7 +7,7 @@ namespace DDU.UR10.Core.Teleop;
 /// <summary>Sim: no dead-man, normal speed, cell objects only. Rehearse: simulation with the real-robot rules. Real: the robot.</summary>
 public enum TeleopMode { Sim, Rehearse, Real }
 
-public enum TeleopMotion { None, Twist, Home, Escape }
+public enum TeleopMotion { None, Twist, Home, Escape, Agent }
 
 /// <summary>Everything the engine needs for one control cycle.</summary>
 public sealed class TeleopInput
@@ -49,7 +49,7 @@ public readonly record struct TeleopMessage(long T, string Level, string Text);
 /// One instance per session, called once per control cycle from one thread. Not thread-safe; read the state through
 /// <see cref="Snapshot"/>.
 /// </summary>
-public sealed class TeleopEngine
+public sealed partial class TeleopEngine
 {
     public const double RotMax = 0.3, RotPerLin = 2.0, HoldGain = 3.0, HoldMax = 0.05;
     public const double HomeSpeedSim = 0.6, EscapeSpeedSim = 0.8;
@@ -237,6 +237,7 @@ public sealed class TeleopEngine
         qd.Clear();
         double dt = Math.Clamp(input.Dt, 1e-4, 0.05);
         var pad = input.Pad;
+        if (input.Q is not null) lastQ = input.Q;
         if (startUntil != 0 && (input.T > startUntil || !input.ProblemIsProgram || input.LinkHalted))
         {
             startUntil = 0;
@@ -252,6 +253,16 @@ public sealed class TeleopEngine
             Deadman = false;
             needsNeutral = true;
             EndEscape(silent: true);
+            if (agent is not null)
+            {
+                // Rehearse / Real: the controller is the stop, so no controller ends the move. Sim may run without one.
+                if (RealLike) EndAgent(false, "the controller was lost: it is the stop for agent moves", input.T);
+                else if (input.Q is not null)
+                {
+                    AgentStep(input.T, input.Q, dt, qd);
+                    return true;
+                }
+            }
             Halt(dt, qd);
             return false;
         }
@@ -268,6 +279,10 @@ public sealed class TeleopEngine
         prevButtons = btn;
         bool Edge(PadButton b) => (edgeMask & (1u << (int)b)) != 0;
         bool Held(PadButton b) => (btn & (1u << (int)b)) != 0;
+
+        // The controller overrides an agent: any button or stick ends its move at once.
+        if (agent is not null && (edgeMask != 0 || !pad.SticksNeutral || pad.DpadX != 0 || pad.DpadY != 0))
+            EndAgent(false, "stopped from the controller", input.T);
 
         // buttons that never move anything
         if (Edge(PadButton.Options)) StepSpeed(+1);
@@ -350,6 +365,19 @@ public sealed class TeleopEngine
         }
 
         var q = input.Q;
+        if (agent is not null)
+        {
+            // L1 need not be held: the user's approval (Confirm) or Direct mode replaces it. Everything else applies.
+            if (Locked.Length > 0) EndAgent(false, "the robot stopped: " + Locked, input.T);
+            else if (q is null) EndAgent(false, "no robot state", input.T);
+            else if (RealLike && (input.LinkHalted || armWaitL1 || needsNeutral))
+                EndAgent(false, "the robot program halted: release the sticks and press L1 to arm it", input.T);
+            else
+            {
+                AgentStep(input.T, q, dt, qd);
+                return true;
+            }
+        }
         if (!allowed || q is null || needsNeutral || armWaitL1 || input.LinkHalted)
         {
             EndEscape(silent: !allowed && escapeGoal is null);
@@ -517,14 +545,15 @@ public sealed class TeleopEngine
     }
 
     /// <summary>Joint moves: within the cell's limits, and no point of the arm or gripper faster than the set speed.</summary>
-    double[] LimitJog(double[] q, double[] vel, bool toPose)
+    double[] LimitJog(double[] q, double[] vel, bool toPose, double? cap = null)
     {
         if (Limits is null || vel.All(x => x == 0)) return vel;
         var jac = new ArmJacobian(q, TcpZ);
         var (k, hit) = Limits.LimitJoints(q, vel, toPose, jac);
         NoteLimits(hit);
         double fastest = jac.MaxPointSpeed(vel) * k;
-        if (fastest > Speed) k *= Speed / fastest;
+        double c = cap ?? Speed;
+        if (fastest > c) k *= c / fastest;
         return vel.Select(x => x * k).ToArray();
     }
 

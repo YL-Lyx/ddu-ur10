@@ -161,6 +161,47 @@ public sealed class TeleopSession : IDisposable
 
     public void SetPanel(bool on) => engine.Panel = on;
 
+    // ------------------------------------------------------------------ agent (Agent Connector)
+
+    /// <summary>
+    /// Starts an agent move (any thread). It runs on the control thread with the controller's limits and speed cap,
+    /// and ends when reached, stopped (controller, robot, <see cref="AgentStop"/>), stuck or late. A refusal comes back
+    /// at once with <see cref="AgentMoveResult.Started"/> false. The caller checks the user's permission first.
+    /// </summary>
+    public Task<AgentMoveResult> AgentMoveAsync(AgentMove move)
+    {
+        var done = new TaskCompletionSource<AgentMoveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (disposed) return Task.FromResult(new AgentMoveResult(false, false, "the teleop session stopped", null, null, 0));
+        var q = Arm.Latest?.Q;
+        string? refused;
+        lock (requestGate) refused = engine.TryStartAgent(move, done, MonoClock.Now, q);
+        Flush();
+        if (refused is not null)
+        {
+            Pose? tcp = q is null ? null : UR10Kinematics.Forward(q) * Pose.Translation(0, 0, engine.TcpZ);
+            return Task.FromResult(new AgentMoveResult(false, false, refused, q is null ? null : (double[])q.Clone(), tcp, 0));
+        }
+        return done.Task;
+    }
+
+    /// <summary>Ends a running agent move (any thread); the arm decelerates and stays.</summary>
+    public void AgentStop(string why)
+    {
+        lock (requestGate) engine.AgentStop(why, MonoClock.Now);
+    }
+
+    /// <summary>True while an agent move runs.</summary>
+    public bool AgentActive
+    {
+        get { lock (requestGate) return engine.AgentActive; }
+    }
+
+    /// <summary>Opens or closes the gripper for an agent (any thread); null = started, else why not.</summary>
+    public string? AgentGrip(GripperAction action)
+    {
+        lock (requestGate) return engine.AgentGrip(action);
+    }
+
     bool OnCycle(RobotState state, Span<double> qd)
     {
         if (disposed) return false;
@@ -304,6 +345,7 @@ public sealed class TeleopSession : IDisposable
     public void Dispose()
     {
         if (disposed) return;
+        try { AgentStop("the teleop session stopped"); } catch (Exception) { }
         disposed = true;
         try { Arm.StopProgram(); } catch (Exception) { }
         try { Arm.Dispose(); } catch (Exception) { }

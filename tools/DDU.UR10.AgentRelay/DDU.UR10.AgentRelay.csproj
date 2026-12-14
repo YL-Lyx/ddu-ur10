@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stdio <-> HTTP relay for the Agent Connector: Claude Desktop, Codex and Claude Code start it as an MCP server.
+       Built into the plugin folder so it ships in the Yak package next to DDU_UR10.gha. No references, no packages. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>DDU.UR10.AgentRelay</RootNamespace>
+    <AssemblyName>DDU.UR10.AgentRelay</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RollForward>Major</RollForward>
+    <IsPackable>false</IsPackable>
+    <OutDir>$(PluginOutDir)</OutDir>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+</Project>
