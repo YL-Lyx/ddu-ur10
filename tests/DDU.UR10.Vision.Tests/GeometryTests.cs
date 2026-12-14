@@ -127,7 +127,7 @@ public static class GeometryTests
         Assert.True(fm is not null && fm[35, 45] && !fm[10, 10], "map mask");
     }
 
-    static CameraImage GingerImage(Pose? tcp = null)
+    internal static CameraImage GingerImage(Pose? tcp = null)
     {
         var flange = (tcp ?? GingerLookTcp) * Pose.Translation(0, 0, -0.1875);
         var frame = new CameraFrame
@@ -281,5 +281,29 @@ public static class GeometryTests
         Assert.Near(0, (result.HandEye.Origin() - truthHandEye.Origin()).Length, 0.002, "camera position (m)");
         Assert.Near(0, result.HandEye.AngleTo(truthHandEye), 0.2 * Math.PI / 180, "camera turn");
         Assert.True(result.MedianPx < 0.5, $"error {result.MedianPx}");
+    }
+    [Test]
+    public static void HomographyRejectsOutliers()
+    {
+        double[] h = [1.05, 0.08, 12, -0.06, 0.97, -20, 0.0001, -0.00005, 1];
+        var rng = new Random(3);
+        var a = new List<(double X, double Y)>();
+        var b = new List<(double X, double Y)>();
+        for (int i = 0; i < 300; i++)
+        {
+            double x = rng.NextDouble() * 540, y = rng.NextDouble() * 960;
+            double w = h[6] * x + h[7] * y + h[8];
+            double u = (h[0] * x + h[1] * y + h[2]) / w, v = (h[3] * x + h[4] * y + h[5]) / w;
+            bool outlier = i % 4 == 0;
+            a.Add((x, y));
+            b.Add(outlier ? (rng.NextDouble() * 540, rng.NextDouble() * 960) : (u + rng.NextDouble() - 0.5, v + rng.NextDouble() - 0.5));
+        }
+        var inl = Homography.Inliers(a, b, 5);
+        int good = Enumerable.Range(0, 300).Count(i => inl[i] && i % 4 != 0);
+        int bad = Enumerable.Range(0, 300).Count(i => inl[i] && i % 4 == 0);
+        Assert.True(good >= 220, $"inliers kept: {good} of 225");
+        Assert.True(bad <= 2, $"outliers kept: {bad}");
+        var tracks = TrackBuilder.Build(a, [Enumerable.Range(0, 300).Select(i => (i, b[i].X, b[i].Y)).ToList()], 5, 2);
+        Assert.Equal(good + bad, tracks.Count, "tracks");
     }
 }

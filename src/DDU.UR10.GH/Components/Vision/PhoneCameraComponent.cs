@@ -70,8 +70,12 @@ public sealed partial class PhoneCameraComponent : GH_Component
             GH_ParamAccess.item, 2.0);
         p.AddBooleanParameter("Snapshot", "Snapshot", "Connect a Button: asks the phone for a fresh high-resolution picture (1600 px).",
             GH_ParamAccess.item, false);
+        p.AddGenericParameter("Camera Info", "Camera Info",
+            "Optional camera intrinsics from Calibrate Camera (any picture size with the same aspect; scaled to each picture). " +
+            "Every Image then carries them, for the 3D components.", GH_ParamAccess.item);
         p[1].Optional = true;
         p[2].Optional = true;
+        p[5].Optional = true;
     }
 
     protected override void RegisterOutputParams(GH_OutputParamManager p)
@@ -102,6 +106,9 @@ public sealed partial class PhoneCameraComponent : GH_Component
         da.GetData(3, ref rate);
         bool snapshot = false;
         da.GetData(4, ref snapshot);
+        object? infoObj = null;
+        if (Params.Input.Count > 5) da.GetData(5, ref infoObj);
+        var info = Geo.Unwrap<DDU.UR10.Vision.Geometry.CameraInfo>(infoObj);
 
         _lastSolve = Stopwatch.GetTimestamp();
         if (!run)
@@ -135,7 +142,7 @@ public sealed partial class PhoneCameraComponent : GH_Component
             AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Session does not provide a joint history; Pose stays empty.");
         double units = PoseConvert.UnitsPerMetre;
         Pose? handEyePose = hasHandEye ? PoseConvert.ToPose(handEye, units) : null;
-        CameraImage? posed = frame is null ? null : CameraImage.Locate(frame, history, handEyePose);
+        CameraImage? posed = frame is null ? null : CameraImage.Locate(frame, history, handEyePose, info);
         if (posed is not null && history is not null && posed.Joints is null)
             AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "No joint angles at the capture time: the robot data does not cover it.");
         if (history is not null && !hasHandEye)

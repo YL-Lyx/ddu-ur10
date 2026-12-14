@@ -1,4 +1,7 @@
-# DDU UR10 vision: panels, components and models (draft v0.7, 2026-12-14)
+# DDU UR10 vision: panels, components and models (v0.8, 2026-12-14)
+
+v0.8: all components are built (Detect Anomalies, RealSense Camera and USB Camera stay later); the model list, sizes
+and checks are the measured ones (sections 3.2 and 9); inputs added while building are marked *new* in section 5.5.
 
 v0.7: the model files are hosted as GitHub Release assets of the public repository YL-Lyx/ddu-ur10, taken from
 community ONNX exports where they exist (section 3.4).
@@ -13,7 +16,7 @@ ROS messages; Detect and Find merged into Detect Objects; new section 7 on depth
 
 **What it is:** the plan for everything that comes after the camera component: which Grasshopper panels exist, which
 components sit in each, which model each component uses, and what data passes between them. Nothing here is built yet
-except the camera itself. `CAMERA.md` covers the camera component; `../DESIGN.md` covers teleoperation (owned by the
+except the camera itself (v0.8: now built, see section 10). `CAMERA.md` covers the camera component; `../DESIGN.md` covers teleoperation (owned by the
 other session). The camera was renamed to these rules on 2026-12-14 (Phone Camera, Image, Bitmap, Hand-Eye).
 
 **Main decisions**
@@ -114,18 +117,22 @@ offers Update, and Delete for the old one. The user's own trained models (Detect
 
 ### 3.2 Models and sizes
 
-Sizes are estimates for fp16 ONNX files (fp32 is twice as large); the spike (section 9) measures them.
+Measured: the files as downloaded (fp16 weights where the export has them), each verified on the RTX 3060 with
+DirectML against the original's Python pipeline (section 9).
 
-| Model | Used by | Size (estimate) | Licence | Stage |
+| Model (id) | Used by | Download | Licence | Files from |
 |---|---|---|---|---|
-| LightGlue + ALIKED | Calibrate Camera, Match Features | about 40 MB | Apache-2.0 / BSD-3 | V1 |
-| RF-DETR Seg Small | Detect Objects (no prompt), Segment Objects | about 70 MB | Apache-2.0 | V2 |
-| OWLv2 base | Detect Objects (with a prompt) | about 310 MB | Apache-2.0 | V2 |
-| SAM 2.1 small | Segment Objects (from boxes or points) | about 90 MB | Apache-2.0 | V2 |
-| Depth Anything 3 Metric-Large | Estimate Depth | about 700 MB | Apache-2.0 | V3 |
-| Depth Anything 3 Base | Reconstruct Scene (without a depth camera) | about 270 MB | Apache-2.0 | V3 |
-| RTMPose body + hand | Estimate Human Pose | about 100 MB | Apache-2.0 code (weights to confirm) | V4 |
-| PatchCore with DINOv2-S | Detect Anomalies | about 50 MB | Apache-2.0 | V4 |
+| ALIKED n16 + LightGlue (`aliked-n16`, `lightglue-aliked`) | Calibrate Camera, Match Features, Reconstruct Scene | about 50 MB | BSD-3-Clause / Apache-2.0 | exported by this project |
+| RF-DETR Seg Small (`rfdetr-seg-small`) | Detect Objects (no prompt) | 123 MB | Apache-2.0 | exported by this project (rfdetr 1.13.2), 384 x 384 |
+| OWLv2 base (`owlv2-base`) | Detect Objects (with a prompt) | 309 MB | Apache-2.0 | Xenova/owlv2-base-patch16, fp16 |
+| SAM 2.1 small (`sam21-small`) | Segment Objects | 92 MB | Apache-2.0 | onnx-community/sam2.1-hiera-small-ONNX, fp16 |
+| Depth Anything 3 Metric-Large (`da3-metric-large`) | Estimate Depth | 669 MB | Apache-2.0 | Heliosoph/da3metric-large-onnx, fp16 |
+| Depth Anything 3 Base (`da3-base`) | Reconstruct Scene (without a depth camera) | 207 MB | Apache-2.0 | Heliosoph/da3-base-onnx, fp16 |
+| RTMPose-m body and hand (`rtmpose-body-m`, `rtmpose-hand-m`) | Estimate Human Pose | 54 + 55 MB | Apache-2.0 | OpenMMLab mmdeploy ONNX |
+| PatchCore with DINOv2-S | Detect Anomalies (later) | | Apache-2.0 | not prepared |
+
+The list compiled into the plugin is `src/DDU.UR10.Vision/Models/catalog.json`, written by
+`tools/vision/make_catalog.py` from the prepared model folders (size and SHA-256 of every file).
 
 Components that need no model (Phone Camera, Create Calibration Poses, Measure Work Plane, Check Calibration, Locate
 Objects, Estimate Object Pose on a plane, Plan Grasp) work without DDU-UR10-Vision and without any download.
@@ -263,12 +270,13 @@ says which method made it, so an estimated position is never mistaken for a meas
 Parameter names are the same on every component (rule 8). Status (text) and Preview (a Bitmap with the result drawn
 on it) are for people to read; every other output is meant to be wired on. "Optional" inputs may stay empty. Model
 components recompute only when their Image changes; the model size is chosen in the right-click menu, not by an input.
-Only Phone Camera is built; the names in square brackets are its parameter names before the rename.
+The names in square brackets are Phone Camera's parameter names before the rename. Inputs marked *new* were added
+while building; an input added to a component that already shipped goes at the end, so saved files keep their wires.
 
 **Camera**
 - **Phone Camera** (built)
-  - In: Run, Session (optional, from UR Teleop), Hand-Eye [Mount] (optional), Camera Info (new, optional, from
-    Calibrate Camera), Rate, Snapshot
+  - In: Run, Session (optional, from UR Teleop), Hand-Eye [Mount] (optional), Rate, Snapshot, Camera Info (optional,
+    from Calibrate Camera; last, so older files keep their wires)
   - Out: Image [Frame], Bitmap [Image], Pose, Camera (the live camera, for components that take pictures on their own),
     Status
 - **RealSense Camera** (later)
@@ -279,26 +287,34 @@ Only Phone Camera is built; the names in square brackets are its parameter names
   - Out: the same as Phone Camera
 - **Create Camera Tool**
   - In: Hand-Eye, Camera Info (optional, to draw the field of view), Tool (optional, the gripper's Robots Tool, whose
-    weight and mesh are kept)
+    weight and mesh are kept), Range (*new*, length of the drawn field of view)
   - Out: Tool (a Robots Tool with its TCP at the optical centre), Frustum (the camera's field of view, for preview)
 - **Deconstruct Image**
   - In: Image
   - Out: Bitmap, Depth (a depth Bitmap), Points (PointCloud in world coordinates), Camera Info, Time, Joints, Pose,
     Still
+- **Load Image** (*new*)
+  - In: File (a JPEG or PNG), Pose (optional, the camera pose when it was taken), Camera Info (optional)
+  - Out: Image (for testing the 2D and 3D components on saved pictures, and as the Reference of Match Features)
 
 **Calibration**
 - **Create Calibration Poses**
   - In: Look Pose (Plane the views are taken around), Shift (20 mm), Tilt (8 degrees), Turn (12 degrees),
     Rise (50 mm), Tool (optional)
-  - Out: Targets (Robots Targets; the component never moves the arm), Planes
+  - Out: Targets (Robots Targets; the component never moves the arm), Planes, Names (*new*, what each view is)
 - **Calibrate Camera**
   - In: Images (taken at those poses), Camera Info (optional; when given, only Hand-Eye is solved), Run (a Button)
-  - Out: Camera Info, Hand-Eye, Error (reprojection in px and position in mm), Status
+  - Out: Camera Info, Hand-Eye, Error (median and 95 % reprojection in px, camera position uncertainty in mm), Status.
+    Pictures 1 to n are matched against picture 0 (ALIKED + LightGlue), each set cleaned with a homography (2.3 % of
+    the diagonal, as `solve_views.py`), points seen in 60 % of the pictures are solved by bundle adjustment. The result
+    is kept in the GH file.
 - **Measure Work Plane**
-  - In: Points (optional, three points touched with the TCP), Scene (optional, the PointCloud from Reconstruct Scene)
+  - In: Points (optional, three points touched with the TCP), Scene (optional, the PointCloud from Reconstruct Scene),
+    Tolerance (*new*: for the PointCloud, how far points may lie from the plane)
   - Out: Work Plane (Plane), Frame (a Robots Frame, only when Robots is installed), Error, Status
 - **Check Calibration**
-  - In: Image, Tip (the TCP tip in world coordinates)
+  - In: Image, Tip (the TCP tip in world coordinates), Pixel (*new*, optional: where the tip is seen; without it only
+    the projection is drawn)
   - Out: Distance (mm between where the camera sees the tip and where the robot says it is), Reprojection (px),
     Preview, Status
 - **Tool TCP**: owned by the teleop session, which defines its parameters.
@@ -306,13 +322,14 @@ Only Phone Camera is built; the names in square brackets are its parameter names
 **Vision 2D** (results in pixels of the Image)
 - **Detect Objects**
   - In: Image, Prompt (optional text such as "wooden block"; empty uses RF-DETR, text uses OWLv2), Classes (optional,
-    which classes to keep), Threshold (0.5)
+    which classes to keep), Threshold (optional; empty = 0.5 for RF-DETR and 0.1 for OWLv2, whose scores run lower:
+    on Ginger's top view the block scores 0.035, so Status names the best score when nothing passes)
   - Out: Detections (Detection2D list), Preview, Status
 - **Segment Objects**
   - In: Image, Detections (optional, their boxes as prompts), Points (optional, pixel points as prompts)
   - Out: Detections (with masks added), Preview, Status
 - **Estimate Human Pose**
-  - In: Image, Detections (the people boxes), Hands (also find hand keypoints)
+  - In: Image, Detections (the people boxes; empty = the whole picture is one person), Hands (also find hand keypoints)
   - Out: Detections (with keypoints), Gesture (open, fist or none, per hand), Preview, Status
 - **Match Features**
   - In: Image, Reference (the reference Image)
@@ -326,21 +343,25 @@ Only Phone Camera is built; the names in square brackets are its parameter names
 
 **Vision 3D** (results in Rhino world coordinates = robot base)
 - **Locate Objects**
-  - In: Detections (from one or more Images), Work Plane (optional)
-  - Out: Detections (Detection3D), Points (centres), Method (measured, plane or multi-view), Status
+  - In: Detections (from one or more Images), Work Plane (optional), Height (*new*: the object's height above the Work
+    Plane; its top face is located and the pose sits at half height)
+  - Out: Detections (Detection3D), Points (centres), Method (measured, plane, multi-view or estimated), Status
 - **Estimate Depth**
-  - In: Image, Work Plane (optional, corrects the scale)
-  - Out: Image (with depth added and marked estimated), Points (PointCloud), Status
+  - In: Image, Work Plane (optional, corrects the scale; must be in view)
+  - Out: Image (with depth added and marked estimated), Points (PointCloud), Preview (*new*, the depth in colours),
+    Status
 - **Reconstruct Scene**
   - In: Images (from different arm poses), Spacing (point spacing in mm)
-  - Out: Points (PointCloud), Mesh (optional), Method, Status
+  - Out: Points (PointCloud), Anchors (*new*, replaces Mesh: the triangulated feature points the model depth is scaled
+    to), Method, Status
 - **Estimate Object Pose**
   - In: Detections (Detection3D), Model (optional, the object's Rhino Mesh), Points (optional, a PointCloud),
     Work Plane
-  - Out: Detections (with the full pose), Planes, Fit Error, Status
+  - Out: Detections (with the full pose), Planes, Models (*new*, the Model placed at each pose), Fit Error, Status
 - **Plan Grasp**
   - In: Pose (the object's pose, a Plane or Detection3D), Grasp (the taught grasp, in the object's own frame),
-    Approach (mm), Retreat (mm)
+    Taught Pose (*new*, optional: the object's pose when the grasp was shown; then Grasp is the TCP plane in world, as
+    `block_arm.py teach` records it), Approach (mm), Retreat (mm)
   - Out: Pre-Grasp, Grasp, Retreat (Planes that connect straight to Robots' Create Target), Status
 - **Deconstruct Detection3D**
   - In: Detection

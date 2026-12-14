@@ -48,7 +48,7 @@ public static class ModelRuntime
         ModelSession opened;
         try
         {
-            opened = OnnxHost.Open(ModelStore.PathOf(m, fileName), PreferGpu);
+            opened = OnnxHost.Open(ModelStore.PathOf(m, fileName), PreferGpu && m.Device != "cpu");
         }
         catch (Exception e) when (IsOutOfMemory(e))
         {

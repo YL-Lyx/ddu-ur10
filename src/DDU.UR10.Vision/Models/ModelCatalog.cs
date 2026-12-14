@@ -25,6 +25,8 @@ public sealed record ModelInfo
     public string Origin { get; init; } = "";
     public required ModelFile[] Files { get; init; }
     public string Stage { get; init; } = "";
+    /// <summary>"cpu" when the model must not run on DirectML (ALIKED hangs the GPU there, measured 2026-12-14).</summary>
+    public string Device { get; init; } = "";
 
     [JsonIgnore]
     public long Size => Files.Sum(f => f.Size);

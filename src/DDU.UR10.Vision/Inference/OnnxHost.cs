@@ -113,7 +113,8 @@ public static class OnnxHost
         }
     }
 
-    internal static ModelSession Open(string path, bool gpu)
+    /// <summary>Opens a model file directly (the components go through <see cref="ModelRuntime"/>).</summary>
+    public static ModelSession Open(string path, bool gpu)
     {
         Resolve();
         var b = _binding ?? throw new InvalidOperationException(_status);
