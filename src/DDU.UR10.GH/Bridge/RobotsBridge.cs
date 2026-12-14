@@ -22,12 +22,36 @@ public sealed class RobotsBridge
     static string status = "Robots not checked yet.";
 
     readonly Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo> makeTool;
+    readonly Func<double[], object?, object?, object?, IGH_Goo> makeJointTarget;
+    readonly Func<Plane, object?, object?, object?, bool, IGH_Goo> makeCartesianTarget;
 
-    RobotsBridge(string version, Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo> makeTool)
+    internal readonly Func<object?, string> RobotInfo;
+    internal readonly Func<object, Plane> BaseOf;
+    internal readonly Func<object?, (string Name, Plane Tcp)> ToolInfo;
+    internal readonly Func<object, IGH_Goo, bool, (Plane Tcp, Mesh[] Meshes)> SolvePose;
+
+    RobotsBridge(Type adapter, string version, Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo> makeTool,
+        Func<double[], object?, object?, object?, IGH_Goo> makeJointTarget,
+        Func<Plane, object?, object?, object?, bool, IGH_Goo> makeCartesianTarget)
     {
+        T Bind<T>(string method) where T : Delegate => (T)Delegate.CreateDelegate(typeof(T), adapter, method);
+        RobotInfo = Bind<Func<object?, string>>("RobotInfo");
+        BaseOf = Bind<Func<object, Plane>>("BaseOf");
+        ToolInfo = Bind<Func<object?, (string, Plane)>>("ToolInfo");
+        SolvePose = Bind<Func<object, IGH_Goo, bool, (Plane, Mesh[])>>("SolvePose");
         RobotsVersion = version;
         this.makeTool = makeTool;
+        this.makeJointTarget = makeJointTarget;
+        this.makeCartesianTarget = makeCartesianTarget;
     }
+
+    /// <summary>A Robots JointTarget. Tool / speed / zone: Robots goo (or a number for speed mm/s, zone mm), or null.</summary>
+    public IGH_Goo MakeJointTarget(double[] joints, object? tool, object? speed, object? zone)
+        => makeJointTarget(joints, tool, speed, zone);
+
+    /// <summary>A Robots CartesianTarget at a TCP plane in the robot base frame.</summary>
+    public IGH_Goo MakeCartesianTarget(Plane plane, object? tool, object? speed, object? zone, bool linear)
+        => makeCartesianTarget(plane, tool, speed, zone, linear);
 
     /// <summary>The bridge, or null when Robots 2.x is not available (see <see cref="Status"/>).</summary>
     public static RobotsBridge? Current
@@ -36,7 +60,7 @@ public sealed class RobotsBridge
         {
             lock (Gate)
             {
-                if (!resolved)
+                if (!resolved || (current is null && AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "Robots")))
                 {
                     resolved = true;
                     current = TryLoad(out status);
@@ -97,9 +121,13 @@ public sealed class RobotsBridge
             var type = adapter.GetType(AdapterType, throwOnError: true)!;
             var makeTool = (Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo>)Delegate.CreateDelegate(
                 typeof(Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo>), type, "MakeTool");
+            var makeJoint = (Func<double[], object?, object?, object?, IGH_Goo>)Delegate.CreateDelegate(
+                typeof(Func<double[], object?, object?, object?, IGH_Goo>), type, "MakeJointTarget");
+            var makeCartesian = (Func<Plane, object?, object?, object?, bool, IGH_Goo>)Delegate.CreateDelegate(
+                typeof(Func<Plane, object?, object?, object?, bool, IGH_Goo>), type, "MakeCartesianTarget");
 
             message = $"Robots {version.ToString(3)}";
-            return new RobotsBridge(version.ToString(3), makeTool);
+            return new RobotsBridge(type, version.ToString(3), makeTool, makeJoint, makeCartesian);
         }
         catch (Exception e)
         {

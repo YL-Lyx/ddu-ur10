@@ -16,6 +16,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="DDU.UR10.GH.Smoke" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Reference Include="RhinoCommon">
       <HintPath>$(RhinoSystemDir)\RhinoCommon.dll</HintPath>
       <Private>false</Private>

@@ -1,5 +1,8 @@
 # DDU UR10: Grasshopper plugin design (v0.4, 2026-12-14)
 
+> For the current Robots-native components, ports and Run behavior see [Teleop integration](teleop_test.md). The design below also includes historical and proposed features.
+
+
 v0.4: translated to English (all development material is English; chat with Yuxi stays Chinese). Robots 2.4.6 is now
 installed on Yuxi's PC. Content otherwise as v0.3: web review fixes, Yuxi's decisions, split with the vision session.
 
@@ -88,7 +91,7 @@ The GH tab is called **DDU UR10**. The Yak package is **DDU-UR10**, because pack
 - **Controller buttons exactly as now:**
   - L1 dead-man, sticks, D-pad.
   - ✕/○ gripper, △ home.
-  - Options/Create speed steps, PS unlock, touchpad panel.
+  - Options/Create speed steps, touchpad panel. A fresh Run requests a halted program.
 - **One connection per robot in Rhino.** A second Teleop component created by copy, paste or undo only shows "already
   connected by another component" and never connects again.
 
@@ -237,7 +240,7 @@ The plugin generates a small URScript program, with the register indices written
   - **0.1 s** without a new counter → `stopj` with bounded deceleration, then a halted state; **the program never moves
     again on its own.** It resumes only on a new re-arm token from the plugin, sent after the user releases the sticks
     and presses L1 again. Same as today's 0.1 s MoveIt Servo stop.
-  - **1 s** without any heartbeat → the program exits. PS resends it, as PS does today after a driver drop.
+  - **1 s** without any heartbeat → the program exits. A new Run is required.
   - `rtde_set_watchdog(…, "stop")` as a second layer.
 - **Registers** are zeroed at start and end, because they keep their last values.
 - **Stopping distance:**
@@ -250,7 +253,7 @@ The plugin generates a small URScript program, with the register indices written
 Sending a program to 30002 replaces the running one.
 - Before the Recorder runs a Robots program, the plugin stops teleop, zeroes the registers and releases the gripper's
   Modbus connection.
-- After the Robots program ends, the user presses PS to take over again.
+- After a program ends, starting another session requires a fresh Run.
 
 ### 5.4 Network (common problems on student laptops)
 
@@ -366,7 +369,7 @@ The lightbar is not a safety indicator, because Steam and other software change 
 | Offline install | docs: drag the .yak into Rhino, or `yak install <file>`; labs can use a local package source |
 | Duplicate install | if both a Package Manager install and a manual copy in Libraries are found, ask the user to delete the manual one |
 | System requirements | Windows 10 / 11 + Rhino 8 (Rhino 8 does not support ARM, Remote Desktop or VMs); Rhino 9: officially Windows 11 only, x64 emulation on ARM. Mac and Rhino 7 are not supported; the description says so |
-| Notes for IT | publisher, install location, why HID access is needed. Ports: **teleop is outbound only**, all to 192.168.1.x (RTDE 30004, script 30002, read-only 30011, Dashboard 29999, Modbus 502 to the TURCK). **The phone camera needs inbound** TCP 8443 (8444–8450 if taken), local subnet only; on managed PCs IT may have to add this one rule. The local API on 127.0.0.1:8791 is loopback only and off by default (see docs/vision/CAMERA.md) |
+| Notes for IT | publisher, install location, why HID access is needed. Ports: **teleop is outbound only**, all to 192.168.1.x (RTDE 30004, script 30002, read-only 30011, Dashboard 29999, Modbus 502 to the TURCK). **The phone camera needs inbound** TCP 8443 (8444–8450 if taken), local subnet only; on managed PCs IT may have to add this one rule. The local API on 127.0.0.1:8791 is loopback only and off by default (see docs/vision/CAMERA.md). Optional: outbound HTTPS to the project's model address when a user downloads a vision model; not needed when the models are imported from the DDU shared drive |
 | Code repository | outside OneDrive (`C:\dev\ddu-ur10`, git): build folders inside OneDrive get locked by sync |
 
 ### 8.1 PCs where Rhino has no internet (found on Yuxi's PC, 2026-12-14)
@@ -377,7 +380,7 @@ Windows Firewall rules (read only):
 - `Yak.exe` (the Package Manager's command-line tool) and `RmaErrorReporting.exe`: blocked both ways.
 
 Consequences and approach:
-- **The plugin never needs the internet at runtime.** No update checks, no downloads, no telemetry.
+- **The plugin never needs the internet at runtime.** No update checks, no telemetry. The one download is a vision model file, and only when the user clicks Download in the model window; on PCs like this it is blocked, so that window offers Import from folder (docs/vision/COMPONENTS.md section 3.3).
   - The robot and the gripper are on 192.168.1.x, so they connect fine.
   - Fred's IP must also be in 192.168.1.x.
 - **The Package Manager cannot download on such PCs, and auto-update never happens.** Install and upgrade offline:
@@ -396,7 +399,7 @@ Consequences and approach:
   - Anything Rhino starts itself to an address outside 192.168.1.x is blocked: a connection back to a phone on eduroam,
     UDP, time sync, model downloads.
   - So the camera part must not initiate connections outside 192.168.1.x either, and the hub itself serves all of the
-    phone page's content.
+    phone page's content. The only exception is a vision model download that the user starts (see 8.1).
 
 ---
 
@@ -500,8 +503,8 @@ sides touch only here:
 | Docs | move into the repo: `docs/DESIGN.md`, `docs/reference/`, `docs/vision/` |
 | Shared clock | `MonoClock`: all internal times are Stopwatch ticks (they do not jump when Windows syncs time); UTC only for display and files. RTDE states are mapped from the robot's own timestamp onto this clock, about ±1 ms |
 | Interfaces for vision | joint history (last 60 s: joints, flange pose and "was the arm still" at any time); forward kinematics (base = pendant Base = Rhino world, flange = UR tool0); `IRobotsBridge.MakeTool` (camera as a Robots Tool) |
-| Session wire (agreed 2026-12-14) | ①'s Session output is a goo whose value has a public `IJointHistory History` property (the RTDE reader's history), and whose `ScriptVariable()` returns that `IJointHistory`. DDU Camera's Session input accepts an `IJointHistory`, a goo whose `ScriptVariable()` returns one, or an object with such a property, so both routes work. In read-only mode the history's flange pose is nominal FK (`calibrated = false`) |
+| Session wire (agreed 2026-12-14) | ①'s Session output is a goo whose value has a public `IJointHistory History` property (the RTDE reader's history), and whose `ScriptVariable()` returns that `IJointHistory`. Phone Camera's Session input accepts an `IJointHistory`, a goo whose `ScriptVariable()` returns one, or an object with such a property, so both routes work. In read-only mode the history's flange pose is nominal FK (`calibrated = false`) |
 | Flange pose accuracy | while our URScript program runs it sets `set_tcp(0)`, so the reported actual_TCP_pose is the controller's calibrated flange pose (a few mm better than nominal kinematics); camera calibration prefers it |
-| GH tab | both in "DDU UR10", subcategories "Teleop" and "Vision" |
-| Third-party code | none: the vision session wrote its own QR encoder (output bit-identical to Python qrcode). Later native-DLL dependencies such as ONNX Runtime go in a separate optional package, with their notices |
-| Shared rules | no internet at runtime; data folders as in section 7: Roaming `%APPDATA%\DDU_UR10\` for `cells\` and `vision\` (calibrations, settings), Local `%LOCALAPPDATA%\DDU_UR10\` for `logs\` and `vision\hub\` (keys, certificate, pairings); section 7's rules apply to both; a copied component must not open a second listener on 8443 |
+| GH tab | both in "DDU UR10"; teleop uses subcategory "Teleop", the camera "Camera"; further vision panels (Calibration, Vision 2D, Vision 3D) are proposed in docs/vision/COMPONENTS.md and need your OK |
+| Third-party code | none: the vision session wrote its own QR encoder (output bit-identical to Python qrcode). ONNX Runtime + DirectML go in the separate optional package DDU-UR10-Vision, with their notices; model files are not in any package, they are downloaded on demand |
+| Shared rules | no internet at runtime, except vision model files the user downloads in the model window; data folders as in section 7: Roaming `%APPDATA%\DDU_UR10\` for `cells\` and `vision\` (calibrations, settings), Local `%LOCALAPPDATA%\DDU_UR10\` for `logs\` and `vision\hub\` (keys, certificate, pairings); section 7's rules apply to both; a copied component must not open a second listener on 8443 |

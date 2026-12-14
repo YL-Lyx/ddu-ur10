@@ -6,8 +6,8 @@ Grasshopper plugin for DDU's two UR10 CB3 robots (Ginger, Fred):
 - output that plugs into the Robots (visose) 2.x workflow;
 - a phone camera.
 
-Yak package `DDU-UR10`, Grasshopper tab "DDU UR10". Design: [docs/DESIGN.md](docs/DESIGN.md) (teleop, packaging),
-[docs/vision/](docs/vision/) (camera).
+Yak package `DDU-UR10`, Grasshopper tab "DDU UR10". See the [native Robots workflow](docs/teleop_test.md) for the current ports and startup behavior. Design: [docs/DESIGN.md](docs/DESIGN.md) (teleop, packaging),
+[docs/vision/](docs/vision/) (camera). Trying the teleop components in Rhino: [docs/teleop_test.md](docs/teleop_test.md).
 
 ## Layout
 
@@ -19,7 +19,8 @@ Yak package `DDU-UR10`, Grasshopper tab "DDU UR10". Design: [docs/DESIGN.md](doc
 | `src/DDU.UR10.GH` | the plugin, `DDU_UR10.gha`; `Components/Teleop/`, `Components/Vision/` | teleop; `Components/Vision/` vision |
 | `tests/DDU.UR10.TestKit` | tiny test runner (no NuGet packages) | teleop |
 | `tests/DDU.UR10.Core.Tests`, `tests/DDU.UR10.Vision.Tests` | tests | teleop, vision |
-| `tools/DDU.UR10.Probe` | read-only diagnostics: `rtde <robot-ip>`, `egh <turck-ip>`, `pad`; never moves the arm or the gripper | teleop |
+| `tests/DDU.UR10.GH.Smoke` | headless Rhino check of the teleop components (Rhino.Inside, simulation only) | teleop |
+| `tools/DDU.UR10.Probe` | diagnostics: `rtde <robot-ip>`, `dashboard <robot-ip>` (queries only), `registers <robot-ip>` (input SETUP only, no START), `script` (prints the teleop URScript, offline), `egh <turck-ip>`, `pad`, `teleop-link <robot-ip>` (read-only state and preflight); never moves the arm or the gripper, never sends a program | teleop |
 | `docs/` | design documents; `docs/vision/` | teleop; vision |
 | `packaging/` | Yak manifest and build scripts | teleop |
 
@@ -35,6 +36,7 @@ Requires the .NET SDK 8 or later (net8.0 targeting pack) and Rhino 8.21+ install
 dotnet build DDU.UR10.sln
 dotnet run --project tests/DDU.UR10.Core.Tests
 dotnet run --project tests/DDU.UR10.Vision.Tests
+dotnet run --project tests/DDU.UR10.GH.Smoke
 ```
 
 The plugin lands in `artifacts/plugin/Debug/` (`DDU_UR10.gha` + its DLLs). To load it in Grasshopper during

@@ -55,9 +55,10 @@ public static class RtdeTests
         reader.Start();
         Assert.True(WaitUntil(() => reader.Latest is not null), $"a state (error {reader.LastError})");
         Assert.False(reader.Variables.Contains("target_speed_fraction"), "dropped variable");
-        Assert.True(double.IsNaN(reader.Latest!.TargetSpeedFraction), "NaN when not available");
-        Assert.Equal(-1, reader.Latest!.RuntimeState, "runtime state unknown");
-        Assert.Near(1.0, reader.Latest!.SpeedScaling, 1e-12, "speed scaling still read");
+        var s = reader.Latest!;   // read once: the reader replaces it every packet
+        Assert.True(double.IsNaN(s.TargetSpeedFraction), "NaN when not available");
+        Assert.Equal(-1, s.RuntimeState, "runtime state unknown");
+        Assert.Near(1.0, s.SpeedScaling, 1e-12, "speed scaling still read");
     }
 
     [Test]
@@ -78,7 +79,8 @@ public static class RtdeTests
         reader.Start();
         Assert.True(WaitUntil(() => reader.History.Count >= 20), $"20 samples over v1 (error {reader.LastError})");
         Assert.Equal(1, reader.ProtocolVersion, "protocol");
-        Assert.Near(reader.Latest!.RobotTime, reader.Latest!.Q[0], 1e-12, "q0 = robot time");
+        var s = reader.Latest!;   // read once: the reader replaces it every packet
+        Assert.Near(s.RobotTime, s.Q[0], 1e-12, "q0 = robot time");
     }
 
     [Test]
