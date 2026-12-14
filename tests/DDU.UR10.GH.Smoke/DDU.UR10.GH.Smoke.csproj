@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the Grasshopper components headless in Rhino 8 (Rhino.Inside without a window): builds a small definition in code,
+       solves it and checks the outputs. Needs Rhino 8 installed and licensed; Rhino may stay open meanwhile.
+       Run: dotnet run (project tests/DDU.UR10.GH.Smoke) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>DDU.UR10.GH.Smoke</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="RhinoCommon">
+      <HintPath>$(RhinoSystemDir)\RhinoCommon.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Grasshopper">
+      <HintPath>$(GrasshopperDir)\Grasshopper.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GH_IO">
+      <HintPath>$(GrasshopperDir)\GH_IO.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- The plugin is loaded from artifacts/plugin/<Configuration> at run time (see Program.cs), not copied. -->
+    <ProjectReference Include="..\..\src\DDU.UR10.GH\DDU.UR10.GH.csproj" Private="false" />
+    <ProjectReference Include="..\..\src\DDU.UR10.Core\DDU.UR10.Core.csproj" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>PluginDir</_Parameter1>
+      <_Parameter2>$(PluginOutDir)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>RhinoSystemDir</_Parameter1>
+      <_Parameter2>$(RhinoSystemDir)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>GrasshopperDir</_Parameter1>
+      <_Parameter2>$(GrasshopperDir)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>RobotsDir</_Parameter1>
+      <_Parameter2>$(RobotsDir)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>
