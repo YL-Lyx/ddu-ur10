@@ -16,7 +16,7 @@ internal static class Example
         "DDU UR10 teleop test\n\n" +
         "1. Mode: Sim, Rehearse or Real. Run: true starts.\n" +
         "2. Real, first time: answer the question about the cell limits.\n" +
-        "3. Pad: PS sends the robot program (it starts halted).\n" +
+        "3. Run requests the robot program once (it starts halted).\n" +
         "4. Release the sticks, press L1: armed.\n" +
         "5. Hold L1 and push a stick gently (50 mm/s).\n" +
         "   Let go of L1: the arm stops.\n" +
@@ -24,7 +24,7 @@ internal static class Example
         "   L1 + Cross / Circle: close / open the gripper.\n" +
         "   R1 / Square: record / delete a pose.\n" +
         "   Options / Create: faster / slower. Touchpad: status panel.\n" +
-        "6. A stop (e-stop, protective stop): reset on the pendant, then PS.\n" +
+        "6. A stop (e-stop, protective stop): resolve the fault, then cycle Run.\n" +
         "7. Run false: the program stops, the arm stays.\n\n" +
         "Real gripper: Gripper mode Real, then Enable (jaws empty).";
 

@@ -1,5 +1,8 @@
 # DDU UR10: Grasshopper plugin design (v0.4, 2026-12-14)
 
+> For the current Robots-native components, ports and Run behavior see [Teleop integration](teleop_test.md). The design below also includes historical and proposed features.
+
+
 v0.4: translated to English (all development material is English; chat with Yuxi stays Chinese). Robots 2.4.6 is now
 installed on Yuxi's PC. Content otherwise as v0.3: web review fixes, Yuxi's decisions, split with the vision session.
 
@@ -88,7 +91,7 @@ The GH tab is called **DDU UR10**. The Yak package is **DDU-UR10**, because pack
 - **Controller buttons exactly as now:**
   - L1 dead-man, sticks, D-pad.
   - ✕/○ gripper, △ home.
-  - Options/Create speed steps, PS unlock, touchpad panel.
+  - Options/Create speed steps, touchpad panel. A fresh Run requests a halted program.
 - **One connection per robot in Rhino.** A second Teleop component created by copy, paste or undo only shows "already
   connected by another component" and never connects again.
 
@@ -237,7 +240,7 @@ The plugin generates a small URScript program, with the register indices written
   - **0.1 s** without a new counter → `stopj` with bounded deceleration, then a halted state; **the program never moves
     again on its own.** It resumes only on a new re-arm token from the plugin, sent after the user releases the sticks
     and presses L1 again. Same as today's 0.1 s MoveIt Servo stop.
-  - **1 s** without any heartbeat → the program exits. PS resends it, as PS does today after a driver drop.
+  - **1 s** without any heartbeat → the program exits. A new Run is required.
   - `rtde_set_watchdog(…, "stop")` as a second layer.
 - **Registers** are zeroed at start and end, because they keep their last values.
 - **Stopping distance:**
@@ -250,7 +253,7 @@ The plugin generates a small URScript program, with the register indices written
 Sending a program to 30002 replaces the running one.
 - Before the Recorder runs a Robots program, the plugin stops teleop, zeroes the registers and releases the gripper's
   Modbus connection.
-- After the Robots program ends, the user presses PS to take over again.
+- After a program ends, starting another session requires a fresh Run.
 
 ### 5.4 Network (common problems on student laptops)
 

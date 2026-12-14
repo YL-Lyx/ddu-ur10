@@ -16,8 +16,9 @@ namespace DDU.UR10.GH.Components.Teleop;
 /// ② EGH Gripper: the SCHUNK EGH (real, through the TURCK) or a simulated one, for UR Teleop. ✕ / ○ on the pad (with L1)
 /// close and open it. The gripper is not part of UR's safety system: only this plugin stops it.
 /// </summary>
-public sealed class GripperComponent : GH_Component
+public class GripperComponent : GH_Component
 {
+    protected virtual bool Native => false;
     static readonly Guid Id = new("8d1e3f5a-7b9c-4e2d-a6f8-0c1b3d5e7f92");
 
     readonly Guid owner = Guid.NewGuid();
@@ -34,16 +35,27 @@ public sealed class GripperComponent : GH_Component
         : base("EGH Gripper", "Gripper",
             "The SCHUNK EGH gripper for UR Teleop: simulated, or the real one through the TURCK (Modbus TCP). " +
             "Connect Gripper to UR Teleop; ✕ closes and ○ opens (with L1). Enable acknowledges and references it (jaws empty!).",
-            DDU_UR10Info.Tab, "Teleop")
+            DDU_UR10Info.Tab, "Grippers")
     {
     }
 
     public override Guid ComponentGuid => Id;
-    public override GH_Exposure Exposure => GH_Exposure.primary;
+    public override GH_Exposure Exposure => GH_Exposure.hidden;
     protected override Bitmap Icon => TeleopIcons.Gripper;
 
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
+        if (Native)
+        {
+            p.AddGenericParameter("Robot", "Robot", "Robots Load Robot System.", GH_ParamAccess.item);
+            p.AddGenericParameter("Open Tool", "Open", "Robots Create Tool with the open SCHUNK mesh.", GH_ParamAccess.item);
+            p.AddGenericParameter("Close Tool", "Close", "Same TCP with the closed SCHUNK mesh.", GH_ParamAccess.item);
+            p.AddTextParameter("Mode", "Mode", "Share the Teleop mode. Sim and Rehearse use a simulated gripper.", GH_ParamAccess.item, "Sim");
+            p.AddBooleanParameter("Enable", "Enable", "Momentary button. Confirm the jaws are empty before referencing.", GH_ParamAccess.item, false);
+            p.AddIntegerParameter("Force", "Force", "50, 75 or 100 percent.", GH_ParamAccess.item, 50);
+            p[0].Optional = p[1].Optional = p[2].Optional = true;
+            return;
+        }
         p.AddTextParameter("Mode", "Mode", "Sim (also for Rehearse) or Real (the EGH through the TURCK).", GH_ParamAccess.item, "Sim");
         p.AddGenericParameter("Cell", "Cell", "Optional UR Cell: TURCK address, IO-Link port, opening and TCP.", GH_ParamAccess.item);
         p.AddTextParameter("TURCK IP", "IP", "TURCK address; overrides the cell's.", GH_ParamAccess.item);
@@ -62,6 +74,14 @@ public sealed class GripperComponent : GH_Component
     protected override void RegisterOutputParams(GH_OutputParamManager p)
     {
         p.AddGenericParameter("Gripper", "Gripper", "To UR Teleop's Gripper input.", GH_ParamAccess.item);
+        if (Native)
+        {
+            p.AddGenericParameter("Tool", "Tool", "Selected Robots Tool. Two mesh states, split at half width.", GH_ParamAccess.item);
+            p.AddNumberParameter("Width", "Width", "Measured opening in mm.", GH_ParamAccess.item);
+            p.AddTextParameter("State", "State", "Open, Closed, Intermediate, Moving or Unknown.", GH_ParamAccess.item);
+            p.AddTextParameter("Status", "Status", "Connection and last result.", GH_ParamAccess.item);
+            return;
+        }
         p.AddNumberParameter("Width", "Width", "Opening between the finger inserts, mm.", GH_ParamAccess.item);
         p.AddTextParameter("Status", "Status", "State of the gripper and the last result.", GH_ParamAccess.item);
         p.AddGenericParameter("Tool", "Tool", "With Robots: the gripper as a Robots Tool (TCP between the inserts).", GH_ParamAccess.item);
@@ -74,26 +94,56 @@ public sealed class GripperComponent : GH_Component
     protected override void SolveInstance(IGH_DataAccess da)
     {
         string modeText = "Sim";
-        da.GetData(0, ref modeText);
-        object? cellIn = null;
-        da.GetData(1, ref cellIn);
+        object? cellIn = null, openTool = null, closeTool = null;
         string ipIn = "";
-        da.GetData(2, ref ipIn);
         bool enable = false;
-        da.GetData(3, ref enable);
         int force = 50;
-        da.GetData(4, ref force);
         Mesh? housing = null, left = null, right = null;
-        da.GetData(5, ref housing);
-        da.GetData(6, ref left);
-        da.GetData(7, ref right);
+        da.GetData(Native ? 3 : 0, ref modeText);
+        da.GetData(Native ? 0 : 1, ref cellIn);
+        da.GetData(Native ? 4 : 3, ref enable);
+        da.GetData(Native ? 5 : 4, ref force);
         lastSolveTicks = Stopwatch.GetTimestamp();
-
-        var cell = TeleopInputs.Cell(cellIn, out string? cellError);
-        if (cellError is not null) AddRuntimeMessage(GH_RuntimeMessageLevel.Error, cellError);
+        CellConfig? cell;
+        string? robotName = null;
         if (!TeleopInputs.Mode(modeText, out var mode))
         {
-            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Mode '{modeText}': use Sim or Real.");
+            Stop();
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Choose Sim, Rehearse or Real.");
+            return;
+        }
+        try
+        {
+            if (Native)
+            {
+                var api = RobotBinding.RequireApi();
+                robotName = api.RobotInfo(cellIn);
+                cell = RobotBinding.Profile(robotName, mode);
+                da.GetData(1, ref openTool);
+                da.GetData(2, ref closeTool);
+                if (openTool != null) api.ToolInfo(openTool);
+                if (closeTool != null) api.ToolInfo(closeTool);
+                if (openTool != null && closeTool != null &&
+                    !api.ToolInfo(openTool).Tcp.EpsilonEquals(api.ToolInfo(closeTool).Tcp, 0.001))
+                    throw new ArgumentException("Open Tool and Close Tool must have the same TCP plane.");
+                if (mode == TeleopMode.Real && cell.Gripper.Type != "EGH")
+                    throw new ArgumentException("This robot profile does not specify an EGH.");
+            }
+            else
+            {
+                da.GetData(2, ref ipIn);
+                da.GetData(5, ref housing);
+                da.GetData(6, ref left);
+                da.GetData(7, ref right);
+                cell = TeleopInputs.Cell(cellIn, out string? cellError);
+                if (cellError != null) throw new ArgumentException(cellError);
+            }
+        }
+        catch (Exception ex)
+        {
+            Stop();
+            Message = "Off";
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, ex.Message);
             return;
         }
         bool real = mode == TeleopMode.Real;
@@ -109,6 +159,25 @@ public sealed class GripperComponent : GH_Component
         }
 
         string key = real ? $"real|{ip}|{port}|{open}" : $"sim|{open}";
+        if (Native && real && (gripper == null || key != gripperKey))
+        {
+            Stop();
+            if (!(primed && enable && !enableHeld))
+            {
+                enableHeld = enable;
+                primed = true;
+                Message = "Real · Off";
+                da.SetData(3, "Off");
+                da.SetData(4, "Enable explicitly to request hardware access.");
+                return;
+            }
+            if (MessageBox.Show("Connect to the real EGH? This takes control of the gripper.", "EGH Gripper",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                enableHeld = true;
+                return;
+            }
+        }
         if (gripper is null || key != gripperKey)
         {
             Stop();
@@ -132,7 +201,23 @@ public sealed class GripperComponent : GH_Component
 
         var snap = g.Snapshot;
         lastSnapshot = SnapshotKey(snap);
-        da.SetData(0, new GH_Gripper(new GripperHandle(g, open, housing, left, right)));
+        var handle = new GripperHandle(g, open, housing, left, right)
+            { RobotName = robotName, OpenTool = openTool, CloseTool = closeTool };
+        da.SetData(0, new GH_Gripper(handle));
+        if (Native)
+        {
+            string state = !snap.Connected || !double.IsFinite(snap.WidthMm) ? "Unknown" :
+                snap.Busy ? "Moving" : snap.WidthMm >= open - 0.1 ? "Open" :
+                snap.WidthMm <= 0.1 ? "Closed" : "Intermediate";
+            if (handle.ToolAt(snap.WidthMm) is { } tool) da.SetData(1, tool);
+            if (double.IsFinite(snap.WidthMm)) da.SetData(2, snap.WidthMm);
+            da.SetData(3, state);
+            da.SetData(4, StatusText(g, snap));
+            Message = $"{mode} · {state}";
+            if (snap.Level is GripperLevel.Error or GripperLevel.Offline)
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, snap.Message);
+            return;
+        }
         if (double.IsFinite(snap.WidthMm)) da.SetData(1, snap.WidthMm);
         da.SetData(2, StatusText(g, snap));
         Message = (real ? "Real " : "Sim ") + (double.IsFinite(snap.WidthMm) ? snap.WidthMm.ToString("F1", CultureInfo.InvariantCulture) + " mm" : "-");

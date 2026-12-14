@@ -66,6 +66,16 @@ public static class TeleopRealTests
     }
 
     [Test]
+    public static void LinkRefusesWrongModelBeforeSending()
+    {
+        using var fake = new FakeUrController { Model = "UR5" };
+        using var link = new UrArmLink("127.0.0.1", fake.Options());
+        link.Start();
+        Assert.True(!link.TryStartProgram(false, out var reason) && reason.Contains("UR5"), reason);
+        Assert.Equal(0, fake.ScriptCount, "wrong model received a program");
+    }
+
+    [Test]
     public static void RealSessionSendsProgramArmsAndDrives()
     {
         using var fake = new FakeUrController();
@@ -74,16 +84,9 @@ public static class TeleopRealTests
         var session = new TeleopSession(TeleopMode.Real, Cell(), arm: link, pad: pad);
         try
         {
-            session.Start();
-            Assert.True(HoldUntil(pad, () => session.Engine.Locked.Contains("program is not running"), 3),
-                $"locked until the program runs (locked '{session.Engine.Locked}', link {link.State}: {link.StatusText})");
-            Assert.True(link.ProblemIsProgram, "the problem is only our program");
-            Assert.Equal(0, fake.ScriptCount, "no program is sent before PS");
-
-            Hold(pad, 0.1, 128, PadButton.PS);
-            Hold(pad, 0.05);
+            session.Start(startProgram: true);
             Assert.True(HoldUntil(pad, () => link.State == ArmLinkState.Halted && session.Engine.Locked.Length == 0, 5),
-                $"PS sends the program, which starts halted, and unlocks (link {link.State}: {link.StatusText}; locked '{session.Engine.Locked}')");
+                $"Run sends the program, which starts halted, and unlocks (link {link.State}: {link.StatusText}; locked '{session.Engine.Locked}')");
             Assert.Equal(1, fake.ScriptCount, "one program sent");
             Assert.True(fake.ProgramAlive && !fake.ProgramRunning, "the program holds the arm");
             int first = link.Controller.Block!.DoubleBase;
@@ -132,8 +135,21 @@ public static class TeleopRealTests
         Assert.True(HoldUntil(pad, () => session.Engine.Locked.Contains("program is not running"), 2),
             $"after the reset the lock says the program is missing ('{session.Engine.Locked}')");
         Hold(pad, 0.1, 128, PadButton.PS);
-        Assert.True(HoldUntil(pad, () => link.State == ArmLinkState.Halted && session.Engine.Locked.Length == 0, 5),
-            $"PS sends the program and unlocks (link {link.State}; locked '{session.Engine.Locked}')");
-        Assert.Equal(1, fake.ScriptCount, "one program sent");
+        Hold(pad, 0.3);
+        Assert.Equal(0, fake.ScriptCount, "No automatic restart after reset or PS");
+    }
+
+    [Test]
+    public static void RunRefusesNonNeutralAndNeverRetries()
+    {
+        using var fake = new FakeUrController();
+        var pad = new FakePad();
+        var link = new UrArmLink("127.0.0.1", fake.Options());
+        using var session = new TeleopSession(TeleopMode.Real, Cell(), arm: link, pad: pad);
+        session.Start(startProgram: true);
+        Hold(pad, 0.5, 0, PadButton.L1);
+        Hold(pad, 0.5);
+        Assert.True(session.Engine.Locked.Contains("Release L1"), session.Engine.Locked);
+        Assert.Equal(0, fake.ScriptCount, "no delayed start");
     }
 }

@@ -52,7 +52,7 @@ internal sealed class ControllerTestWindow : Form
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Items =
             {
-                new Label { Text = "Press buttons and move the sticks. Nothing moves the robot here." },
+                new Label { Text = "Input monitor. Keep Run off while testing." },
                 device, rates, sticks, buttons, hint,
             },
         };
@@ -98,6 +98,7 @@ internal sealed class ControllerTestWindow : Form
 
     void Refresh()
     {
+        if (owner.Session != null) { Close(); return; }
         var c = CultureInfo.InvariantCulture;
         var pad = Source();
         var st = pad.Stats;

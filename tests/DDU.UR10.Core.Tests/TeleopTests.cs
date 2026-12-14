@@ -270,7 +270,7 @@ public static class TeleopTests
     }
 
     [Test]
-    public static void LockLatchesUntilPs()
+    public static void LockCannotBeClearedByPs()
     {
         var (e, q) = Engine(TeleopMode.Rehearse);
         long t = MonoClock.Now;
@@ -279,7 +279,7 @@ public static class TeleopTests
         Run(e, q, tt => Pad(tt, buttons: PadButton.L1), 3, ref t);
         Assert.Equal("safety: PROTECTIVE_STOP", e.Locked, "still locked after the problem cleared");
         Run(e, q, tt => Pad(tt, buttons: [PadButton.L1, PadButton.PS]), 1, ref t);
-        Assert.Equal("", e.Locked, "PS unlocks");
+        Assert.Equal("safety: PROTECTIVE_STOP", e.Locked, "PS has no control action");
     }
 
     [Test]

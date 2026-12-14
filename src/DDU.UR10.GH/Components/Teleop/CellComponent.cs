@@ -26,7 +26,7 @@ public sealed class CellComponent : GH_Component
     }
 
     public override Guid ComponentGuid => Id;
-    public override GH_Exposure Exposure => GH_Exposure.secondary;
+    public override GH_Exposure Exposure => GH_Exposure.hidden;
     protected override Bitmap Icon => TeleopIcons.Cell;
 
     protected override void RegisterInputParams(GH_InputParamManager p)

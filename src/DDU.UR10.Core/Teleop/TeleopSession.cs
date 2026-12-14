@@ -115,8 +115,9 @@ public sealed class TeleopSession : IDisposable
     }
 
     /// <summary>Starts the controller reader and the arm. Nothing moves until the user moves a stick (after arming).</summary>
-    public void Start()
+    public void Start(bool startProgram = false)
     {
+        if (startProgram && Mode == TeleopMode.Real) engine.RequestRun(MonoClock.Now);
         pad.Start();
         Arm.Start();
         engine.Log("info", Mode switch
@@ -225,7 +226,7 @@ public sealed class TeleopSession : IDisposable
                     if (req.HasFlag(TeleopRequest.StartProgram))
                     {
                         if (!Arm.TryStartProgram(replaceRunning: false, out string reason))
-                            engine.Log("warn", "could not send the robot program: " + reason);
+                            lock (requestGate) engine.StartFailed(reason);
                     }
                     if (req.HasFlag(TeleopRequest.TogglePanel)) PanelToggled?.Invoke(engine.Panel);
                     if (req.HasFlag(TeleopRequest.Record)) RecorderRequest?.Invoke(TeleopRequest.Record);

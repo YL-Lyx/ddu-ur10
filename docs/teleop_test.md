@@ -1,21 +1,56 @@
-# Testing the teleop components in Rhino
+# Robots teleoperation in Grasshopper
 
-How to try the Grasshopper teleop workflow, from simulation to the real robot. Each step only needs the one before it.
+The new components appear under **Robots → Teleoperation** and **Robots → Grippers**.
+Existing files keep their original component IDs and wire positions. Place the new components to use the new ports.
+The startup change also applies to the legacy UR Teleop component.
 
-## The components (tab "DDU UR10", group "Teleop")
+## Simulation example
 
-| Component | Inputs | Outputs |
-|---|---|---|
-| **UR Cell** | Name (default `Ginger`, or a path) | Cell, Info, Objects, Keep-out, Home |
-| **EGH Gripper** | Mode, Cell, TURCK IP, Enable (Button), Force 50/75/100, Housing / Left jaw / Right jaw meshes | Gripper, Width, Status, Tool, Open, Close |
-| **UR Teleop** | Robot (optional), Cell, Obstacles, Gripper, Mode (`Sim` / `Rehearse` / `Real`), Run (Toggle) | Joints, TCP, Target, Status, Session |
-| **Teleop Recorder** | Session, Record / Undo / Clear (Buttons), Type (`Joint` / `Cartesian`), Speed, Zone, Tool | Joints, Planes, Gripper, Targets, Info |
+Open artifacts/DDU_Robots_Teleop_Sim.gh in a millimetre Rhino document with Robots 2.4.6 and the DDU library.
+The definition starts in Sim with Run off. It contains no Remote connection, custom commands or robot scripts.
+The two Create Tool components contain the open and closed meshes from the local DDU tutorial.
+Their TCP is 187.5 mm along Z with a 90 degree rotation about Z. The 0.95 kg value follows that file and has not
+been verified against the installed hardware. Keep this example inside DDU.
 
-Cell files live in `%APPDATA%\DDU_UR10\cells` (right-click UR Cell: open the folder, edit the file, restore the Ginger
-example). The arm, gripper and cell are drawn by UR Teleop itself; the Robots input is not needed.
+| Output | Connect to |
+|---|---|
+| Load Robot System → Robot System | EGH Gripper and UR Teleop → Robot, Kinematics and Create Program → Robot System |
+| Create Tool → Tool (open and closed) | EGH Gripper → Open Tool and Close Tool |
+| EGH Gripper → Tool and Gripper | UR Teleop → Tool and Gripper |
+| UR Teleop → Target | Kinematics → Target |
+| UR Teleop → Session | Record Targets → Session |
+| Record Targets → Targets | Create Program → Targets |
+| Create Program → Program | Program Simulation → Program |
 
-Right-click UR Teleop for: Status panel (also the touchpad on the pad), Controller test, Output refresh, Show the cell,
-Send the robot program (replacing a running one), Open the cells folder.
+The Teleop preview uses native Robots meshes. The external Kinematics and Simulation previews are hidden to
+avoid duplicate arms. To inspect the simulation hide Teleop preview and enable Program Simulation preview.
+Record distinct poses before simulating. Record Targets accepts optional Speed, Zone and Tool overrides.
+The sample sets 50 mm/s for simulation. Clear is in the recorder context menu.
+The two tool states switch at half width. Intermediate widths are numeric measurements.
+Targets store tool choices and widths. The example generates no physical gripper commands.
+A single Create Tool or the original cluster Tool output can also feed UR Teleop directly without an EGH handle.
+Reconnect the original tool definitions when reopening saved records.
+
+## Run behavior
+
+Real is opt-in. A fresh false-to-true Run requests one halted program after device checks.
+PS has no start or unlock action. A saved True, repeated solves and a dropped link do not request another start.
+A fault requires a new Run after the issue is resolved. No other program is replaced.
+The request expires after five seconds if no usable robot and controller input arrives.
+L1 must be released and sticks centered at startup. The independent re-arm interlock still applies.
+Controller Test is available with Run off. A hardware EGH requires explicit Enable and confirmation.
+Profiles live under %APPDATA%\DDU_UR10\cells. Fred needs its own verified local profile for Rehearse or Real.
+Only UR10 without external axes is supported. Teleop assumes an axial TCP with Z in [0,500) mm.
+The real and rehearsal TCP length must agree with the profile. The native TCP output uses Robots orientation.
+The control panel reports the underlying control frame in robot base coordinates.
+Camera history remains in robot base coordinates. Account for a non-default Base before combining camera and world data.
+
+## Verification
+
+Run the Core and Vision tests and the GH smoke project after building the solution.
+For the native simulation use the GH smoke project's --robots-example option followed by the path
+to 01-ur10-gripper-basics.gh and a separate output .gh path. The generator is specific to the DDU tutorial.
+It reads only the two mesh parameters, builds a new document and runs the simulated checks in memory.
 
 ## The pad
 
@@ -27,54 +62,13 @@ Send the robot program (replacing a running one), Open the cells folder.
 | L1 | dead-man (Rehearse and Real); also arms a halted robot program (sticks released) |
 | Triangle (held) | drive to the home pose; let go to stop |
 | Cross / Circle (with L1) | close / open the gripper |
-| R1 / Square | record a pose / delete the last one (Teleop Recorder) |
+| R1 / Square | record a pose / delete the last one (Record Targets) |
 | Options / Create | speed one step up / down |
-| PS | unlock after a stop; in Real mode, send the robot program |
+| PS | No teleop action |
 | Touchpad | status panel on / off |
-
-## 1. Simulation
-
-1. Put down UR Cell, EGH Gripper (Mode `Sim`), UR Teleop, a Toggle on Run, and a Panel on Status.
-2. Wire Cell → Gripper.Cell and Teleop.Cell, Gripper → Teleop.Gripper.
-3. Connect the DualSense (USB or Bluetooth; close Steam). Right-click UR Teleop → Controller test shows the sticks.
-4. Run = true. The arm appears at Ginger's home pose. Release the sticks once (arming), then drive.
-   Cross / Circle with L1 close and open the simulated gripper.
-5. Add Teleop Recorder: Session → Session. Press R1 (or the Record button) at a few poses; Square deletes the last one.
-   With Robots installed, Targets plug into Robots' Create Program; Type `Cartesian` gives linear plane targets.
-   The poses are saved in the .gh file.
-
-## 2. Rehearse (simulation with the real rules)
-
-Mode `Rehearse`: hold L1 to move, the start speed is the real one (50 mm/s) and the cell's safety limits apply.
-Drive into the wall or the column and watch the arm stop and the Status name the limit.
-
-## 3. Real robot, read-only first
-
-1. Pendant: robot ON, brakes released, RUNNING; no program running. Keep the e-stop in reach.
-2. Mode `Real`, Run = true. The first time, a window asks whether the cell's limits describe the real cell: Yes saves
-   that in the cell file (asked once).
-3. The arm in Rhino now follows the real robot. Status: "the robot program is not running: press PS". Nothing moves.
-
-## 4. Real robot, driving (only with the user at the pendant)
-
-1. Press PS: the teleop program is sent and starts halted. The arm still does not move.
-2. Release the sticks, then press L1: armed. Hold L1 and push a stick gently: 50 mm/s.
-3. Let go of L1: the arm stops. A protective stop locks the controls: reset it on the pendant, then press PS.
-4. Run = false (or closing the file) stops the program; the arm stays where it is.
-
-Real gripper: EGH Gripper Mode `Real` (TURCK from the cell). Press Enable: it asks whether the jaws are empty, then
-acknowledges and references the gripper (the jaws open to the end stop).
 
 ## Before the first real drive
 
 The robot program has only run against the in-process fake controller. Open questions to check on URSim or with the
 arm at slow speed: `rtde_set_watchdog` on CB3 3.15, smooth `speedj` steps, whether the speed slider scales `speedj`,
 the stopping distance at `stopj(4.0)`, and whether the TCP set by the program reverts when it ends.
-
-## Automated checks
-
-- `dotnet run --project tests/DDU.UR10.Core.Tests`: core, gripper driver, robot link, and a real-mode session against
-  the fake controller.
-- `tests/DDU.UR10.GH.Smoke`: starts Rhino headless, builds UR Cell → EGH Gripper → UR Teleop → Teleop Recorder in
-  simulation and checks the outputs (also saving and reading the recorded poses).
-- `DDU.UR10.Probe teleop-link <robot-ip>`: what real mode sees before PS (state and the read-only preflight).
