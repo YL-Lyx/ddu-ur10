@@ -9,6 +9,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\DDU.UR10.Core\DDU.UR10.Core.csproj" />
     <ProjectReference Include="..\DDU.UR10.TestKit\DDU.UR10.TestKit.csproj" />
+    <!-- Built first so RelayTests can start the real exe; not referenced as an assembly. -->
+    <ProjectReference Include="..\..\tools\DDU.UR10.AgentRelay\DDU.UR10.AgentRelay.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <!-- Reference values from the ROS Python code (Data/limits_ref.py, run in WSL). -->

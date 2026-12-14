@@ -508,3 +508,128 @@ sides touch only here:
 | GH tab | both in "DDU UR10"; teleop uses subcategory "Teleop", the camera "Camera"; further vision panels (Calibration, Vision 2D, Vision 3D) are proposed in docs/vision/COMPONENTS.md and need your OK |
 | Third-party code | none: the vision session wrote its own QR encoder (output bit-identical to Python qrcode). ONNX Runtime + DirectML go in the separate optional package DDU-UR10-Vision, with their notices; model files are not in any package, they are downloaded on demand |
 | Shared rules | no internet at runtime, except vision model files the user downloads in the model window; data folders as in section 7: Roaming `%APPDATA%\DDU_UR10\` for `cells\` and `vision\` (calibrations, settings), Local `%LOCALAPPDATA%\DDU_UR10\` for `logs\` and `vision\hub\` (keys, certificate, pairings); section 7's rules apply to both; a copied component must not open a second listener on 8443 |
+
+---
+
+## 14. Agent Connector (Claude, Codex), decided with Yuxi 2026-12-14
+
+**What it is:** one component, DDU UR10 → Agent → **Agent Connector**. It makes Rhino, the open Grasshopper document and
+a UR Teleop session available to an AI agent as MCP tools. The agent itself runs where the user already works: Claude
+or Codex desktop, Claude Code or the Codex CLI. The plugin runs no model, stores no API key and calls no AI service.
+
+The connector serves both ways of working, and the agent picks per task:
+
+| | Agent uses the cell (A) | Agent builds the definition (B) |
+|---|---|---|
+| Acts on | the robot, the gripper, what Rhino shows | the GH document: components, wires, values |
+| Role | operator of a finished definition | developer of the definition |
+| Result | a move, a grip, targets | a new or changed definition |
+| A mistake | the arm moved: cannot be undone | Ctrl+Z in Grasshopper |
+
+### 14.1 Connection
+
+- MCP over Streamable HTTP at `http://127.0.0.1:8792/mcp` (loopback only; the next free port up to 8799 if taken).
+  JSON-RPC 2.0, one JSON response per request (no SSE stream; GET answers 405). Protocol versions 2025-06-18 and
+  2025-03-26.
+- **Token:** every request needs `Authorization: Bearer <token>`. The token (32 random bytes) is created once and kept
+  with the port in `%LOCALAPPDATA%\DDU_UR10\agent\connector.json`, which only the Windows user can read. "New token" in
+  the component menu replaces it.
+- **Browser guard:** the Host header must be `127.0.0.1:<port>` or `localhost:<port>`; a request with an Origin header
+  or a cross-site `Sec-Fetch-Site` is refused (no web page can reach the tools).
+- **Stdio relay:** desktop apps start local MCP servers as programs, so the plugin ships `DDU.UR10.AgentRelay.exe`.
+  It reads JSON-RPC from stdin, forwards it with the token from `connector.json` (read for every request) and writes
+  the answer to stdout. Requests run in parallel, so `robot_stop` passes while a move waits. If Rhino or the connector
+  is off, the client stays connected: tool calls answer that the connector is off, the tool list holds only
+  `connector_status`, and once the connector is on the relay sends `notifications/tools/list_changed`. After Rhino
+  restarts it replays the client's `initialize` by itself.
+- The component menu copies the setup for each client: Claude Desktop (`claude_desktop_config.json`), Codex
+  (`config.toml`) and Claude Code (`claude mcp add`). The plugin never edits another app's settings itself.
+- The agent needs the internet; the connector does not. On PCs without internet (8.1) an agent cannot run.
+
+### 14.2 The component
+
+| Input | Meaning |
+|---|---|
+| Enable | true: the MCP server runs (listening only; nothing connects out) |
+| Session | optional: UR Teleop's Session. Without it there are no robot tools |
+| Read | tools that read Rhino, Grasshopper and the robot (default true) |
+| Edit | tools that change the GH document (default false) |
+| Robot | Off, Confirm (default) or Direct |
+
+| Output | Meaning |
+|---|---|
+| Status | address, clients, permissions, last tool call |
+| Log | recent tool calls with their results |
+
+The message under the component reads Off (Enable false), Robot off, Confirm or Direct. The component does not change
+colour in Direct mode: Direct is a normal setting, not a warning. One Agent Connector per Rhino runs the server; a
+second one shows an error until the first is disabled.
+
+### 14.3 Robot permission
+
+| Mode | What the agent can do | Each move |
+|---|---|---|
+| Off | read the robot state only | refused |
+| Confirm | move, home, gripper | Rhino asks with a dialog (target, distance, speed, the agent's reason); Yes runs it, No or 60 s refuses it |
+| Direct | move, home, gripper | runs at once |
+
+- Only the user sets the mode, in Grasshopper. No tool changes it.
+- Direct asks once when it takes effect: "Let the agent move the robot without asking? Valid until Rhino closes."
+  A file saved with Direct therefore never starts in Direct. Declined, it works as Confirm; set Robot to something
+  else and back to Direct to be asked again.
+- `robot_stop` is always allowed.
+
+Fixed in every mode (the agent cannot change them; only the user, in Grasshopper or the cell file):
+
+- The cell limits apply to every cycle of an agent move, with the same code as the controller (LimitJog for joint
+  moves, LimitTwist for linear moves). A joint target past a limit is refused before anything moves.
+- The speed cap is the session's current speed (50 mm/s at start on the real robot). The agent may go slower, never
+  faster. Joint moves also keep every point of the arm and gripper at or below that speed.
+- Before a move: no lock (robot RUNNING, safety NORMAL, program running and armed), the arm still and not being driven
+  from the controller, no other agent move running.
+- The controller is the stop: any button or stick ends an agent move at once. In Rehearse and Real the controller
+  must be connected; after Run the program is armed once with L1 as before. L1 does not have to be held for an agent
+  move: the approval (Confirm) or Direct replaces it.
+- A protective stop, an e-stop or a lost link ends the move with the reason. The agent cannot reset the robot; the
+  user resets it and cycles Run, as with the controller.
+- The robot program's watchdog stays in Rhino: if Rhino stalls, the program halts within 0.1 s.
+- Every move result says where the arm ended (joints and TCP).
+
+### 14.4 Tools
+
+| Group | Tool | What it does |
+|---|---|---|
+| Read | `rhino_document` | file, units, layers, selected objects |
+| Read | `rhino_objects` | objects by id, layer or selection: type, layer, name, bounding box, key geometry (points, planes, curves) |
+| Read | `rhino_view` | a picture of the active viewport (PNG) |
+| Read | `gh_document` | the GH document: components and parameters, positions, wires, data counts, errors and warnings |
+| Read | `gh_values` | the data of one parameter or component output (also the outputs of the vision components) |
+| Read | `robot_state` | mode, link, lock, joints, TCP, speed cap, gripper, permission |
+| Edit | `gh_add`, `gh_connect`, `gh_disconnect`, `gh_set`, `gh_delete`, `gh_solve` | change the definition; each call is one Grasshopper undo step |
+| Robot | `robot_move` | to joint angles (joint move) or to a TCP pose (linear move), robot base frame, mm |
+| Robot | `robot_home` | to the cell's home pose |
+| Robot | `robot_stop` | stop now |
+| Robot | `gripper` | open or close |
+
+The agent can read everything but never changes what belongs to the user's robot setup: the Agent Connector, UR
+Teleop, EGH Gripper and every object wired into them are marked `protected` in `gh_document`, and edit tools refuse
+them (so no tool can raise a permission, switch to Real, start Run or change the tool). `gh_add` does not add those
+three components either.
+
+Coordinates are the robot base frame in mm, which is Rhino world for the DDU robots (base at the origin). Poses are
+given as `[x, y, z, rx, ry, rz]` like the pendant (mm and a rotation vector in radians) or as a plane (origin, x axis,
+y axis). The camera and vision results are read through `gh_values` for now; dedicated vision tools follow with the
+vision branch.
+
+### 14.5 Code
+
+- `DDU.UR10.Core/Agent/`: the MCP server (HTTP on a `TcpListener`, JSON-RPC, tool registry), Rhino-free and tested in
+  the core tests. Agent moves live in the teleop engine (`TeleopMotion.Agent`) and are started through
+  `TeleopSession.AgentMoveAsync`, so they run on the control thread with the controller's checks.
+- `DDU.UR10.GH/Components/Agent/`: the component and the Rhino / Grasshopper tools (run on the UI thread).
+- `tools/DDU.UR10.AgentRelay/`: the stdio relay, our own code, no third-party DLLs. Built into the plugin folder, so
+  it ships next to `DDU_UR10.gha`.
+- Tests: `AgentMoveTests` (moves in the engine), `McpServerTests` (protocol and guards over real sockets),
+  `RelayTests` (the relay exe against a real server, Rhino restarts included) and the GH smoke test's Agent part
+  (`--agent`: the component headless, every tool group, permissions, undo, Sim moves, the relay). The environment
+  variable `DDU_UR10_AGENT_FILE` moves `connector.json` for tests.
