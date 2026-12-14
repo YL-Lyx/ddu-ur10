@@ -48,7 +48,9 @@ all in English, because the plugin is published on Yak and used by DDU students 
   Yuxi's OK), so net8.0 only until then. Rhino 8.31 here runs .NET 8.0.34.
 
 **Shared rules (teleop DESIGN.md section 7, they apply to vision code too)**
-- No internet at runtime. Models and web pages ship in the package; nothing is downloaded.
+- No internet at runtime, with one exception: vision model files, downloaded only when the user clicks Download in the
+  model window (`COMPONENTS.md` section 3). The camera itself never connects to the internet; its web pages ship in the
+  plugin.
 - Data under `DDU_UR10\`, never in the package folder or OneDrive. Vision (confirmed in `../DESIGN.md` section 7):
   machine-specific hub state (CA and server keys, the certificate with this PC's IPs, paired-phone tokens) in
   `%LOCALAPPDATA%\DDU_UR10\vision\hub\`; user data that may roam (camera calibrations, settings) in
@@ -384,9 +386,9 @@ Today these use Python with OpenCV and MediaPipe. In the plugin:
 - models (faces, hands, objects) run with ONNX Runtime.
 
 The details belong to the design of those components. ONNX Runtime and OpenCvSharp ship native DLLs, so (agreed with
-the teleop session) those components go into separate, optional packages later; the main package stays free of
-third-party DLLs. Models ship inside those packages and are never downloaded at runtime (Yuxi confirmed this on
-2026-12-14; the package split is in `COMPONENTS.md` section 3).
+the teleop session) those components go into a separate, optional package, DDU-UR10-Vision; the main package stays free of
+third-party DLLs. Model files are not in any package: the plugin downloads each one when the user clicks Download,
+with Import from folder for PCs without internet (Yuxi's decision, 2026-12-14; `COMPONENTS.md` section 3).
 
 ---
 

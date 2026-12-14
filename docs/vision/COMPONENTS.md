@@ -1,7 +1,10 @@
-# DDU UR10 vision: panels, components and models (draft v0.5, 2026-12-14)
+# DDU UR10 vision: panels, components and models (draft v0.7, 2026-12-14)
 
-v0.5: model files ship inside optional Yak packages and are never downloaded by the plugin (Yuxi's decision, in line
-with `../DESIGN.md` section 8); the GH tab stays "DDU UR10" (Yuxi's decision).
+v0.7: the model files are hosted as GitHub Release assets of the public repository YL-Lyx/ddu-ur10, taken from
+community ONNX exports where they exist (section 3.4).
+v0.6: model files are downloaded inside the plugin on demand, from a model manager window, with Import from folder
+for the lab PCs (Yuxi's decision); the Yak package DDU-UR10-Vision holds only ONNX Runtime (section 3).
+v0.5: model files in optional Yak packages (replaced by v0.6); the GH tab stays "DDU UR10" (Yuxi's decision).
 v0.4: inputs and outputs of every component (section 5.5).
 v0.3: one component per camera device, all giving the same Image type (colour + optional depth); the Vision 3D
 components choose their depth method from the Image (sections 5.1, 5.4, 7).
@@ -19,8 +22,8 @@ other session). The camera was renamed to these rules on 2026-12-14 (Phone Camer
 - Coordinates (where it is in the cell) use exact geometry: camera calibration, rays, planes, triangulation with the
   arm's known poses. Models give pixels; the robot needs millimetres, and the arm's poses make the millimetres right.
 - One component per task, named after the task, not the model. Each task has **one default model**.
-- Every model must work for every user on Windows, straight after installing its Yak package: no applications, no gated
-  downloads, no research-only licences, no Linux, no Python. The plugin itself never downloads anything.
+- Every model must work for every user on Windows, straight after one click on Download in the plugin: no
+  applications, no gated downloads, no research-only licences, no Linux, no Python.
 
 ---
 
@@ -53,45 +56,110 @@ A model is used only if all five hold:
 
 | Rule | Why |
 |---|---|
-| Runs on Windows in ONNX Runtime | Users install a Yak package, nothing else. No Python, no Docker, no WSL |
-| Licence Apache-2.0, MIT or BSD, weights available without an account or request | We may ship the weights inside our own package; nobody fills in forms; no copyleft obligations for the plugin |
+| Runs on Windows in ONNX Runtime | Users install one Yak package and click Download, nothing else. No Python, no Docker, no WSL |
+| Licence Apache-2.0, MIT or BSD, weights available without an account or request | We may publish our ONNX exports of the weights; nobody fills in forms; no copyleft obligations for the plugin |
 | Fits a 6 GB laptop GPU next to Rhino (and still runs, slower, on the CPU) | The project PC is an RTX 3060 Laptop; many users have less |
 | Widely used in robotics or vision work today | Known behaviour, maintained, examples exist |
-| Covers several tasks where possible | Smaller packages, less GPU memory, fewer things to learn |
+| Covers several tasks where possible | Fewer downloads, less GPU memory, fewer things to learn |
 
-## 3. Runtime
+## 3. Runtime and model files
 
 - **ONNX Runtime with the DirectML execution provider**, inside the plugin. DirectML runs on any DirectX 12 GPU (NVIDIA,
   AMD, Intel) and needs no CUDA install. Microsoft keeps DirectML supported; new work moves to Windows ML, which uses the
   same ONNX Runtime API. CUDA / TensorRT are faster on NVIDIA but need large CUDA DLLs; an option later, never required.
-- **No downloads, ever.** Model files ship inside optional Yak packages, like ONNX Runtime itself. The plugin never
-  opens a connection to fetch a model. This follows `../DESIGN.md` section 8: on the lab PCs every connection Rhino starts
-  to an address outside 192.168.1.x is blocked, model downloads included.
-- **Packages:** the main package stays free of third-party DLLs (as agreed in `../DESIGN.md`). Vision comes as one
-  runtime package plus one model package per group of tasks, so users install only what they use and no single package
-  is huge. Sizes are estimates for fp16 ONNX files (fp32 is twice as large); the spike (section 9) measures them.
+- **Packages:** the main package DDU-UR10 stays free of third-party DLLs (as agreed in `../DESIGN.md`). The optional
+  Yak package **DDU-UR10-Vision** holds ONNX Runtime with DirectML (and camera SDKs such as the RealSense DLL later):
+  native code that must match the plugin version. It holds **no model files**. Without it the Phone Camera, the
+  Calibration geometry and the Vision 3D geometry still work; a model component says which package is missing.
+- **Model files are downloaded inside the plugin, on demand** (Yuxi's decision, 2026-12-14). This is the usual pattern
+  in apps with local models: Blender's Dream Textures downloads each model from its preferences, Photoshop's Neural
+  Filters download each filter before its first use, ComfyUI Manager installs the models a workflow is missing. Each user
+  downloads only the models of the components they use, and nothing downloads until they click.
 
-  | Yak package | Contains | Size (estimate) | Needed for | Stage |
-  |---|---|---|---|---|
-  | DDU-UR10 | the plugin; no third-party DLLs | small | Phone Camera, teleop, Create Calibration Poses, Measure Work Plane, Check Calibration, Locate Objects on a plane, Plan Grasp | built |
-  | DDU-UR10-Vision | ONNX Runtime + DirectML; LightGlue + ALIKED | 50-100 MB | Calibrate Camera, Match Features; every model package below needs it | V1 |
-  | DDU-UR10-Vision-2D | RF-DETR Seg Small, OWLv2 base, SAM 2.1 small | about 450 MB | Detect Objects, Segment Objects | V2 |
-  | DDU-UR10-Vision-Depth | Depth Anything 3 Metric-Large and Base | about 1 GB | Estimate Depth, Reconstruct Scene (without a depth camera) | V3 |
-  | DDU-UR10-Vision-People | RTMPose body and hand models | about 100 MB | Estimate Human Pose | V4 |
-  | DDU-UR10-Vision-Inspect | PatchCore with a DINOv2-S backbone | about 50 MB | Detect Anomalies | V4 |
+### 3.1 Model manager
 
-  Camera SDKs such as the RealSense DLL go into DDU-UR10-Vision as well when that camera is built. A component whose
-  package is missing still loads, turns orange and names the package to install.
-- **Where the plugin finds the models:** in the folders of the installed packages (Yak installs them under Rhino's
-  package folder), plus one user folder, `%LOCALAPPDATA%\DDU_UR10\vision\models\`, for models the user trains
-  (Detect Objects on their own objects) and for copies placed by hand.
-- **Lab PCs without internet:** the .yak files also go onto the DDU shared drive with the offline install guide
-  (`../DESIGN.md` section 8); Yak installs from a folder used as a package source.
-- **Where the files come from:** the project exports each model to ONNX once from the official weights, checks the
-  outputs against the original PyTorch model, and puts the files with their licence texts and NOTICE files (Apache-2.0
-  requires both) into the packages. Community ONNX exports are not used as the source.
-- **GPU memory:** a model is loaded when a component first needs it and unloaded when no component uses it. If memory
-  runs out, the component says so instead of crashing Rhino.
+A window, "DDU UR10 vision models", lists every model the plugin version knows:
+
+| Column | Content |
+|---|---|
+| Model | name and version, e.g. RF-DETR Seg Small 1.0 |
+| Used by | the components that need it, e.g. Detect Objects |
+| Size | download size |
+| Licence | name, with a link to the full text stored next to the model |
+| State | not installed (Download button) / downloading (progress, Cancel) / installed (Delete) / newer version available (Update) |
+
+Above the list: **Import from folder** (for PCs without internet, see 3.3) and the disk space the models use.
+
+**How users get there:**
+- A model component whose model is missing still loads. It turns orange and shows "Needs RF-DETR Seg Small (70 MB)"
+  and a **Get model** button on its face; the button opens the window at that model.
+- The right-click menu of every model component has **Models...**.
+- Nothing else opens the window, and the plugin never checks for updates in the background.
+
+**What a download does:**
+1. Only after the user clicks Download (or Get model, then Download). The first time, the window shows the licence and
+   the size before it starts.
+2. Runs in the background; Rhino and Grasshopper stay usable; progress and Cancel in the window and on the component.
+   An interrupted download resumes where it stopped.
+3. Fetches the files over HTTPS from one fixed, project-owned address only, using the Windows proxy settings.
+4. Checks every file against the SHA-256 in the model list compiled into the plugin. A file that does not match is
+   deleted and the window says so; nothing unverified is ever loaded.
+5. Stores the model in `%LOCALAPPDATA%\DDU_UR10\vision\models\<model>\<version>\` with its licence and NOTICE
+   files (Apache-2.0 requires both), then the waiting components recompute.
+
+**The model list is compiled into the plugin**, not fetched: each plugin version names exactly which model files and
+versions it works with, with their sizes and SHA-256. A plugin update can bring a new model version; the window then
+offers Update, and Delete for the old one. The user's own trained models (Detect Objects on their own objects) live in
+`%LOCALAPPDATA%\DDU_UR10\vision\models\user\` and are never touched by Update or Delete.
+
+### 3.2 Models and sizes
+
+Sizes are estimates for fp16 ONNX files (fp32 is twice as large); the spike (section 9) measures them.
+
+| Model | Used by | Size (estimate) | Licence | Stage |
+|---|---|---|---|---|
+| LightGlue + ALIKED | Calibrate Camera, Match Features | about 40 MB | Apache-2.0 / BSD-3 | V1 |
+| RF-DETR Seg Small | Detect Objects (no prompt), Segment Objects | about 70 MB | Apache-2.0 | V2 |
+| OWLv2 base | Detect Objects (with a prompt) | about 310 MB | Apache-2.0 | V2 |
+| SAM 2.1 small | Segment Objects (from boxes or points) | about 90 MB | Apache-2.0 | V2 |
+| Depth Anything 3 Metric-Large | Estimate Depth | about 700 MB | Apache-2.0 | V3 |
+| Depth Anything 3 Base | Reconstruct Scene (without a depth camera) | about 270 MB | Apache-2.0 | V3 |
+| RTMPose body + hand | Estimate Human Pose | about 100 MB | Apache-2.0 code (weights to confirm) | V4 |
+| PatchCore with DINOv2-S | Detect Anomalies | about 50 MB | Apache-2.0 | V4 |
+
+Components that need no model (Phone Camera, Create Calibration Poses, Measure Work Plane, Check Calibration, Locate
+Objects, Estimate Object Pose on a plane, Plan Grasp) work without DDU-UR10-Vision and without any download.
+
+### 3.3 PCs without internet (the lab PCs)
+
+On the lab PCs every connection Rhino starts to an address outside 192.168.1.x is blocked (`../DESIGN.md` section 8),
+so a download there cannot work. The plugin handles this on purpose:
+- When the connection is refused by the firewall (error 10013) or cannot reach the address, the window says "This network
+  blocks downloads. Import the models from the DDU shared drive." and never reports it as a broken model or a bug.
+- **Import from folder** takes a folder with the same layout (one subfolder per model and version), checks every file
+  against the SHA-256 in the model list, and copies it into the models folder. The project puts the complete folder on
+  the DDU shared drive, next to the .yak files and the offline install guide.
+- A user can also download on another PC (at home, on eduroam) and copy the models folder over.
+
+### 3.4 Where the files come from
+
+The model files are assets of a GitHub Release of this project's public repository,
+[github.com/YL-Lyx/ddu-ur10](https://github.com/YL-Lyx/ddu-ur10) (Yuxi's decision, 2026-12-14); downloading them needs
+no account. GitHub allows files up to 2 GiB per asset and sets no limit on a release's total size or bandwidth. Model
+files are never committed to git: GitHub refuses files over 100 MB, and the code repository stays small.
+
+- Where a good community ONNX export exists, the project takes that file, checks it on DirectML against the original
+  model's results, and uploads it to the Release with its licence and NOTICE: OWLv2 (Xenova), SAM 2.1
+  (onnx-community), Depth Anything 3 (Heliosoph), RTMPose (OpenMMLab's own ONNX files).
+- Where none exists (RF-DETR Seg Small; ALIKED + LightGlue), the project exports the model from the official weights
+  once and uploads it the same way.
+- Users never download from the community repositories directly, so a removed or changed community file cannot break
+  the plugin. The download address and SHA-256 of every file are in the model list compiled into the plugin.
+
+### 3.5 GPU memory
+
+A model is loaded when a component first needs it and unloaded when no component uses it. If memory
+runs out, the component says so instead of crashing Rhino.
 
 ## 4. Panels
 
@@ -364,10 +432,12 @@ poorly.
 6. RTMPose weights licence confirmed.
 7. All of them loaded together: total GPU memory next to Rhino.
 8. fp16 against fp32 on DirectML: same detections, masks and depth within tolerance; if not, that model ships in fp32.
-9. A test package of about 1 GB pushed to the Yak test server and installed from a shared-folder package source
-   (McNeel forum reports that large pushes can fail); if it fails, the Depth package is split per model or offered on
-   the shared drive only.
-10. The plugin finds the model folder of an installed package on Rhino 8 (and Rhino 9 when it ships).
+9. Model download inside Rhino: a 700 MB file downloads in the background with Rhino usable, resumes after a cancel,
+   goes through the Windows proxy, and a changed file fails the SHA-256 check.
+10. On a lab PC (or with Rhino blocked by a firewall rule here): the window shows the "network blocks downloads" text,
+   and Import from folder from a shared-drive copy installs the same models.
+11. The DDU-UR10-Vision Yak package with ONNX Runtime and DirectML (about 50 MB) installs, and its DLLs load next to
+   the plugin on Rhino 8 (and Rhino 9 when it ships).
 
 Any model that fails here is replaced before its component is built.
 
@@ -375,10 +445,10 @@ Any model that fails here is replaced before its component is built.
 
 | Stage | Content | What you can try |
 |---|---|---|
-| V1 | DDU-UR10-Vision package (ONNX Runtime, LightGlue + ALIKED); Create Calibration Poses, Calibrate Camera, Check Calibration, Measure Work Plane; Locate Objects | calibrate the phone on Ginger in Rhino, click a pixel and see the point on the table |
-| V2 | DDU-UR10-Vision-2D package; Detect Objects, Segment Objects; Estimate Object Pose on the plane; Plan Grasp | find the wooden block by name and get Robots targets |
-| V3 | DDU-UR10-Vision-Depth package; Estimate Depth, Reconstruct Scene; Estimate Object Pose in any orientation; RealSense Camera if the lab has one, and the camera base class it shares with Phone Camera | point cloud of the table; pose of a meshed object; the same GH file with the phone swapped for the depth camera |
-| V4 | DDU-UR10-Vision-People and -Inspect packages; Estimate Human Pose, Match Features, Detect Anomalies; training for Detect Objects | gestures, reference comparison, defect marks |
+| V1 | DDU-UR10-Vision package (ONNX Runtime); model manager with download and Import from folder; LightGlue + ALIKED; Create Calibration Poses, Calibrate Camera, Check Calibration, Measure Work Plane; Locate Objects | calibrate the phone on Ginger in Rhino, click a pixel and see the point on the table |
+| V2 | RF-DETR Seg, OWLv2, SAM 2.1 in the model list; Detect Objects, Segment Objects; Estimate Object Pose on the plane; Plan Grasp | find the wooden block by name and get Robots targets |
+| V3 | Depth Anything 3 Metric-Large and Base in the model list; Estimate Depth, Reconstruct Scene; Estimate Object Pose in any orientation; RealSense Camera if the lab has one, and the camera base class it shares with Phone Camera | point cloud of the table; pose of a meshed object; the same GH file with the phone swapped for the depth camera |
+| V4 | RTMPose and PatchCore in the model list; Estimate Human Pose, Match Features, Detect Anomalies; training for Detect Objects | gestures, reference comparison, defect marks |
 
 ## Sources
 
@@ -404,8 +474,12 @@ Any model that fails here is replaced before its component is built.
 - 6D pose: [FoundationPose repository](https://github.com/NVlabs/FoundationPose),
   [FoundationPose weights licence (mirror)](https://huggingface.co/gpue/foundationpose-weights/blob/main/README.md)
 - Matching: [LightGlue](https://github.com/cvg/LightGlue); people: [rtmlib](https://github.com/Tau-J/rtmlib)
-- Packages: [Yak custom package sources (a folder)](https://developer.rhino3d.com/guides/yak/package-sources/),
-  [large Yak pushes failing](https://discourse.mcneel.com/t/if-uploading-takes-a-long-time-pushing-to-yak-will-fail/208775);
+- Model delivery in other apps: [Dream Textures (download in preferences)](https://github.com/carson-katri/dream-textures/blob/main/docs/SETUP.md),
+  [Photoshop Neural Filters (download before first use)](https://helpx.adobe.com/gr_en/photoshop/using/neural-filters-list-and-faq.html),
+  [ComfyUI Manager](https://docs.comfy.org/manager/),
+  [Chrome: inform users of model download](https://developer.chrome.com/docs/ai/inform-users-of-model-download),
+  [offline deployment behind firewalls (Aspose)](https://docs.aspose.com/llm/net/use-cases/offline-deployment/),
+  [Yak custom package sources (a folder)](https://developer.rhino3d.com/guides/yak/package-sources/);
   model sizes: [RF-DETR Seg Nano ONNX](https://huggingface.co/Younicorn/rf-detr-seg-nano-ONNX),
   [OWLv2 base ONNX](https://huggingface.co/Xenova/owlv2-base-patch16/tree/main/onnx),
   [SAM 2.1 small ONNX](https://huggingface.co/gumka/sam2.1-small-onnx),
