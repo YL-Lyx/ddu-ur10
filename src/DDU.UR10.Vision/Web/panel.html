@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DDU UR10 Camera · Preview</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#f4f5f7;color:#1a1d21;font:16px/1.55 system-ui,sans-serif}
+  main{max-width:1080px;margin:0 auto;padding:28px 20px;display:grid;grid-template-columns:340px 1fr;gap:20px}
+  h1{grid-column:1/-1;margin:0;font-size:24px}
+  section{background:#fff;border:1px solid #dfe3e8;border-radius:14px;padding:20px}
+  h2{margin:0 0 10px;font-size:17px}
+  #qr svg{width:100%;height:auto;display:block}
+  .url{font-family:Consolas,monospace;font-size:17px;word-break:break-all;margin:4px 0}
+  .pin{font:600 30px Consolas,monospace;letter-spacing:4px}
+  .muted{color:#667080;font-size:14px}
+  #view{width:100%;min-height:240px;background:#0b0d10;border-radius:10px;display:grid;place-items:center;color:#9aa4b2;overflow:hidden}
+  #view canvas,#view video{max-width:100%;max-height:62vh;display:block}
+  #state{font-weight:600;margin:0 0 12px}
+  #state.on{color:#128a4b}
+  ul{margin:6px 0 0;padding-left:20px}
+  button{font:inherit;border:1px solid #cbd2da;background:#fff;border-radius:9px;padding:8px 14px;cursor:pointer;margin:14px 8px 0 0}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <h1>DDU UR10 Camera</h1>
+  <section>
+    <h2>Scan with the phone</h2>
+    <div id="qr"></div>
+    <div id="urls"></div>
+    <p style="margin:14px 0 0">If scanning does not work, open the address above and enter the code:</p>
+    <div class="pin" id="pin"></div>
+    <p class="muted">The phone warns that the connection is not private: the certificate is this PC's own. Tap Advanced / Show details, then Proceed.</p>
+  </section>
+  <section>
+    <p id="state" role="status">Waiting for the phone…</p>
+    <div id="view">No picture yet</div>
+    <p class="muted" style="margin:12px 0 0">This preview stays on this PC. Pictures taken by tools: <span id="count">0</span></p>
+    <ul id="looks" class="muted"></ul>
+    <button id="unpair">Forget paired phones</button><button id="quit">Stop the hub</button>
+  </section>
+</main>
+<script>
+const H={'X-Local-Token':'{{TOKEN}}'}, $=id=>document.getElementById(id);
+const get=p=>fetch(p,{headers:H,cache:'no-store'});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let pin='', urlKey='', live=false, lag=null, rtcOn=false, direct=null;   // rtcOn: showing the direct video; direct: its statistics
+async function tick(){
+  try{
+    const s=await (await get('/api/status')).json();
+    if(s.v!=='{{V}}'){ location.reload(); return; }   // page was updated
+    live=s.live;
+    if(!live||!pin){
+      const p=await (await get('/api/pairing')).json(), key=p.items.map(i=>i.url).join();
+      if(p.pin!==pin||key!==urlKey){
+        pin=p.pin; urlKey=key; $('pin').textContent=pin;
+        $('qr').innerHTML=p.items.map(i=>i.qr).join('');
+        $('urls').innerHTML=p.items.map(i=>`<div class="url">${i.url}</div>`).join('')||'This PC is not on Wi-Fi';
+      }
+    }
+    $('state').className=live?'on':'';
+    $('state').textContent=!live?'Waiting for pictures…'
+      :direct?`Direct connection · ${direct.fps} fps · about ${direct.ms} ms`
+      :`Phone sending pictures · ${s.fps} fps`+(lag!==null?` · about ${Math.round(lag)} ms`:'');
+    $('count').textContent=s.look_count;
+    $('looks').innerHTML=s.looks.slice(0,5).map(l=>`<li>${l.time} picture taken</li>`).join('');
+    if(!live&&$('view').querySelector('canvas,video')) $('view').textContent='No picture yet';
+  }catch(e){ $('state').className=''; $('state').textContent='Hub stopped'; }
+  setTimeout(tick,1000);
+}
+async function preview(){            // show each new picture at once
+  let seq=0;
+  for(;;){
+    if(document.hidden||rtcOn){ await sleep(300); continue; }
+    try{
+      const r=await get('/api/preview.jpg?after='+seq);
+      if(r.status!==200){ seq=0; await sleep(r.status===204?100:1000); continue; }
+      const t=performance.now(), bmp=await createImageBitmap(await r.blob());
+      seq=+r.headers.get('X-Seq');
+      if(rtcOn) continue;
+      let c=$('view').querySelector('canvas');
+      if(!c){ $('view').textContent=''; c=document.createElement('canvas'); c.setAttribute('aria-label','Live phone picture'); $('view').append(c); }
+      if(c.width!==bmp.width||c.height!==bmp.height){ c.width=bmp.width; c.height=bmp.height; }
+      c.getContext('2d').drawImage(bmp,0,0); bmp.close();
+      const now=+r.headers.get('X-Lag')+performance.now()-t;
+      lag=lag===null?now:lag*.9+now*.1;
+    }catch(e){ await sleep(1000); }
+  }
+}
+preview();
+
+const gathered=pc=>new Promise(r=>{ const ok=()=>pc.iceGatheringState==='complete'&&r();
+  pc.onicegatheringstatechange=ok; ok(); setTimeout(r,1500); });
+async function rtcSession(){         // one WebRTC connection from handshake to close; returns whether it ever showed video
+  const id=crypto.randomUUID(); let offer=null;
+  while(!offer){
+    if(document.hidden||!live) return true;
+    const r=await get('/api/rtc/offer?viewer='+id);
+    if(r.status===200) offer=(await r.json()).sdp; else if(r.status!==204) throw r.status;
+  }
+  const pc=new RTCPeerConnection({iceServers:[]}), vid=document.createElement('video');
+  vid.muted=vid.playsInline=vid.autoplay=true; vid.setAttribute('aria-label','Live phone picture');
+  pc.ontrack=e=>{ e.receiver.jitterBufferTarget=0; e.receiver.playoutDelayHint=0;   // no buffering: show each frame as it comes
+    vid.srcObject=new MediaStream([e.track]); vid.play().catch(()=>{}); };
+  let shown=false;
+  try{
+    await pc.setRemoteDescription({type:'offer',sdp:offer});
+    await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc);
+    await fetch('/api/rtc/answer',{method:'POST',headers:{...H,'Content-Type':'application/json'},
+      body:JSON.stringify({viewer:id,sdp:pc.localDescription.sdp})});
+    let prev=null, still=0;
+    for(let i=0;;i++){
+      await sleep(shown?1000:250);
+      if(!shown&&i>32) return false;                    // give up after 8 s without video
+      const st={}; (await pc.getStats()).forEach(x=>{ if(x.type==='inbound-rtp'&&x.kind==='video') st.v=x;
+        if(x.type==='candidate-pair'&&x.nominated) st.p=x; });
+      const n=st.v?.framesDecoded||0;
+      if(!shown&&n>2){ shown=rtcOn=true; $('view').replaceChildren(vid); vid.play().catch(()=>{}); }
+      if(shown){
+        const dn=n-(prev?.framesDecoded||0);
+        still=dn>0?0:still+1; if(still>=3) return true;  // 3 s without new frames: reconnect
+        if(prev&&dn>0) direct={fps:Math.round(st.v.framesPerSecond||dn),
+          ms:Math.round((st.v.totalProcessingDelay-prev.totalProcessingDelay)/dn*1000+(st.p?.currentRoundTripTime||0)*500)};
+        prev=st.v;
+      }
+    }
+  }finally{ pc.close(); rtcOn=false; direct=null; if(shown) $('view').textContent='No picture yet'; }
+}
+(async()=>{ let fails=0;
+  for(;;){
+    if(!live) fails=0;
+    if(document.hidden||!live||fails>=3){ await sleep(500); continue; }   // direct connection failing: keep the JPEG preview
+    try{ fails=await rtcSession()?0:fails+1; }catch(e){ fails++; await sleep(2000); }
+  }
+})();
+$('unpair').onclick=()=>fetch('/api/unpair',{method:'POST',headers:H});
+$('quit').onclick=()=>fetch('/api/shutdown',{method:'POST',headers:H});
+tick();
+</script>
+</body>
+</html>

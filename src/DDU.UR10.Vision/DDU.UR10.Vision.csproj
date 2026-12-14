@@ -10,6 +10,11 @@
     <InternalsVisibleTo Include="DDU.UR10.Vision.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The phone page and the preview page are served from the assembly: no files next to the plugin. -->
+    <EmbeddedResource Include="Web\phone.html" LogicalName="DDU.UR10.Vision.Web.phone.html" />
+    <EmbeddedResource Include="Web\panel.html" LogicalName="DDU.UR10.Vision.Web.panel.html" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\DDU.UR10.Core\DDU.UR10.Core.csproj" />
   </ItemGroup>
 </Project>
