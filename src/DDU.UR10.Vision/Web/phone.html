@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>DDU UR10 Camera</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#0b0d10;color:#f2f4f7;font:17px/1.5 system-ui,-apple-system,sans-serif}
+  body{display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  #stage{flex:1;position:relative;min-height:0;background:#000}
+  video{width:100%;height:100%;object-fit:contain;display:block}
+  #badge{position:absolute;left:12px;top:12px;padding:5px 12px;border-radius:99px;background:#000a;font-size:14px}
+  #badge::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:#8a93a0}
+  #badge.on::before{background:#35d07f} #badge.err::before{background:#ff6b5e}
+  #seen{position:absolute;inset:0;border:5px solid #ffb020;opacity:0;transition:opacity .8s;pointer-events:none}
+  #seen.hit{opacity:1;transition:none}
+  #seenText{position:absolute;left:12px;bottom:12px;padding:5px 12px;border-radius:99px;background:#ffb020;color:#201400;font-size:14px;display:none}
+  #bar{padding:14px 16px 16px;display:flex;gap:10px;flex-wrap:wrap}
+  button{font:inherit;border:0;border-radius:14px;padding:16px;background:#262b33;color:inherit}
+  #start{flex:1;background:#2f7cf6;color:#fff;font-weight:600;font-size:19px}
+  #start.stop{background:#c43d33}
+  #pair{position:absolute;inset:0;background:#0b0d10;display:none;flex-direction:column;justify-content:center;padding:28px;gap:14px}
+  #pair input{font:inherit;font-size:28px;letter-spacing:5px;text-align:center;padding:14px;border-radius:14px;border:1px solid #3a414c;background:#14181d;color:inherit;width:100%}
+  #pair button{background:#2f7cf6;color:#fff;font-weight:600}
+  #note{width:100%;font-size:14px;color:#a9b2bf;margin:0}
+  #msg{color:#ff8f84;min-height:1.5em}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="v" playsinline muted autoplay></video>
+  <div id="badge">Camera off</div>
+  <div id="seen"></div><div id="seenText"></div>
+  <div id="pair">
+    <div>Enter the 8-digit code shown on the PC<br><span style="color:#a9b2bf;font-size:14px">or scan the QR code on the PC</span></div>
+    <input id="pin" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="Pairing code">
+    <button id="pairBtn">Pair</button>
+    <div id="msg" role="alert"></div>
+  </div>
+</div>
+<div id="bar">
+  <button id="start">Open camera</button>
+  <button id="flip" aria-label="Switch front and back camera">Switch camera</button>
+  <p id="note">Keep this page in front and the screen on. The screen flashes yellow each time a tool on the PC takes a picture.</p>
+</div>
+<script>
+const $=id=>document.getElementById(id), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const v=$('v'), canvas=document.createElement('canvas');
+let stream=null, running=false, facing='environment', wake=null, looks=null;
+let side=960, inflight=0, frameNo=0, gen=0, fast=true, hi=0, lastHi=null, lag=0, holdUntil=0;
+const pcs=new Map();          // WebRTC direct connections: viewer id -> connection
+const pageId=Math.random().toString(36).slice(2,10);
+
+const badge=(t,c='')=>{$('badge').textContent=t;$('badge').className=c};
+const showPair=on=>{$('pair').style.display=on?'flex':'none'};
+
+async function pair(key){
+  const r=await fetch('/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key})});
+  if(r.ok){showPair(false);return true}
+  $('msg').textContent=(await r.json().catch(()=>({}))).error||'Pairing failed';
+  return false;
+}
+async function init(){
+  const k=new URLSearchParams(location.hash.slice(1)).get('k');
+  if(k) history.replaceState(null,'',location.pathname);
+  try{
+    if((await (await fetch('/me')).json()).paired){
+      if(sessionStorage.getItem('go')){ sessionStorage.removeItem('go'); start(); }
+      return;
+    }
+    if(k && await pair(k)) return;
+  }catch(e){ $('msg').textContent='Cannot reach the PC. Reload the page to try again.'; }
+  showPair(true);
+}
+$('pairBtn').onclick=()=>{$('msg').textContent='';pair($('pin').value.trim())};
+
+function explain(e){
+  if(!window.isSecureContext||!navigator.mediaDevices) return 'The browser does not allow the camera on this page (certificate not accepted)';
+  return {NotAllowedError:'No camera permission. Allow the camera in the browser settings and try again.',NotFoundError:'No camera found',
+          NotReadableError:'Another app is using the camera'}[e.name]||('Cannot open the camera: '+(e.name||e));
+}
+async function openCam(){
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,
+    video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60}}});
+  const track=stream.getVideoTracks()[0]; track.contentHint='motion';
+  for(const pc of pcs.values()) pc.getSenders().forEach(s=>s.replaceTrack(track).catch(()=>{}));
+  v.srcObject=stream; await v.play();
+}
+async function keepAwake(){
+  try{ wake=await navigator.wakeLock.request('screen'); }
+  catch(e){ $('note').textContent='This phone cannot keep the screen on by itself. Set a longer auto-lock time in the system settings.'; }
+}
+async function start(){
+  try{ await openCam(); }catch(e){ badge(explain(e),'err'); return; }
+  running=true; $('start').textContent='Stop'; $('start').className='stop';
+  keepAwake(); loop();
+}
+function stop(){
+  running=false; if(stream) stream.getTracks().forEach(t=>t.stop());
+  for(const pc of pcs.values()) pc.close(); pcs.clear();
+  stream=null; v.srcObject=null; if(wake) wake.release().catch(()=>{}); wake=null;
+  $('start').textContent='Open camera'; $('start').className=''; badge('Camera off');
+}
+$('start').onclick=()=>running?stop():start();
+$('flip').onclick=async()=>{ facing=facing==='environment'?'user':'environment';
+  if(running) try{await openCam()}catch(e){badge(explain(e),'err')} };
+
+function flash(){
+  $('seen').classList.add('hit'); setTimeout(()=>$('seen').classList.remove('hit'),250);
+  $('seenText').style.display='block';
+  $('seenText').textContent='Picture taken '+new Date().toTimeString().slice(0,8);
+}
+const gathered=pc=>new Promise(r=>{ const ok=()=>pc.iceGatheringState==='complete'&&r();
+  pc.onicegatheringstatechange=ok; ok(); setTimeout(r,1500); });
+async function offerTo(id){                    // lowest-latency direct connection to the PC preview
+  if(pcs.has(id)||!stream||!window.RTCPeerConnection) return;
+  const pc=new RTCPeerConnection({iceServers:[]}); pcs.set(id,pc);
+  const drop=()=>{ pc.close(); pcs.delete(id); };
+  pc.onconnectionstatechange=()=>{ if(['failed','closed'].includes(pc.connectionState)) drop(); };
+  try{
+    const tx=pc.addTransceiver(stream.getVideoTracks()[0],{direction:'sendonly',streams:[stream]});
+    const codecs=(RTCRtpSender.getCapabilities?.('video')?.codecs||[]).filter(c=>/h264|rtx/i.test(c.mimeType));
+    if(codecs.some(c=>/h264/i.test(c.mimeType))) tx.setCodecPreferences?.(codecs);   // phones encode H.264 in hardware
+    await pc.setLocalDescription(await pc.createOffer()); await gathered(pc);
+    const r=await fetch('/rtc',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({viewer:id,sdp:pc.localDescription.sdp})});
+    if(!r.ok) throw r.status;
+    await pc.setRemoteDescription({type:'answer',sdp:(await r.json()).sdp});
+    const p=tx.sender.getParameters();
+    if(p.encodings?.[0]){ p.encodings[0].maxBitrate=6e6; p.degradationPreference='maintain-framerate'; await tx.sender.setParameters(p).catch(()=>{}); }
+  }catch(e){ drop(); }
+}
+function grab(long,q){
+  const s=Math.min(1,long/Math.max(v.videoWidth,v.videoHeight));
+  canvas.width=Math.round(v.videoWidth*s); canvas.height=Math.round(v.videoHeight*s);
+  canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height);
+  return new Promise(r=>canvas.toBlob(r,'image/jpeg',q));
+}
+async function send(blob,t0,no,hiId){
+  inflight++;
+  const ac=new AbortController(), timer=setTimeout(()=>ac.abort(),15000);
+  const headers={'Content-Type':'image/jpeg','X-Frame':pageId+'-'+no,'X-Lag':String(Math.round(lag))};
+  if(hiId) headers['X-Hi']=String(hiId);
+  try{
+    const r=await fetch('/frame',{method:'POST',body:blob,headers,signal:ac.signal});
+    if(!running) return;
+    if(r.status===401){ stop(); showPair(true); return; }
+    if(r.status===409){ badge('Another phone is sending pictures','err'); holdUntil=performance.now()+2000; return; }
+    if(!r.ok) throw r.status;
+    const j=await r.json();
+    if(j.v!=='{{V}}'){ sessionStorage.setItem('go','1'); location.reload(); return; }   // page was updated
+    if(looks!==null&&j.looks>looks) flash();
+    looks=j.looks; fast=j.fast; (j.rtc||[]).forEach(offerTo);
+    if(lastHi!==null&&j.hi!==lastHi) hi=2;      // snapshot requested: take two high-resolution frames
+    lastHi=j.hi;
+    if(!hiId){
+      const dt=performance.now()-t0; lag=lag?lag*.8+dt*.2:dt;
+      if(lag>300&&side>480) side-=40; else if(lag<150&&side<960) side+=20;   // smaller pictures on a slow network
+    }
+    const direct=[...pcs.values()].some(p=>p.connectionState==='connected');
+    badge(direct?'Direct connection to the PC':'Sending to the PC · about '+Math.round(lag)+' ms','on');
+  }catch(e){ if(running){ badge('Disconnected from the PC, reconnecting…','err'); holdUntil=performance.now()+800; } }
+  finally{ clearTimeout(timer); inflight--; }
+}
+async function loop(){
+  const my=++gen;
+  while(running&&my===gen){
+    const t0=performance.now();
+    if(document.hidden||!v.videoWidth){ await sleep(300); continue; }
+    if(stream&&stream.getVideoTracks()[0].readyState==='ended'){ try{await openCam()}catch(e){badge(explain(e),'err')} await sleep(500); continue; }
+    if(inflight>=2||t0<holdUntil){ await sleep(8); continue; }   // at most two frames in flight, no queue
+    const isHi=hi>0; if(isHi) hi--;
+    const blob=await grab(isHi?1600:side,isHi?.85:.6), no=++frameNo;
+    if(!running||!blob) continue;
+    send(blob,t0,no,isHi?lastHi:0);
+    await sleep(Math.max(0,(fast||hi>0?60:200)-(performance.now()-t0)));
+  }
+}
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&running) keepAwake(); });
+init();
+</script>
+</body>
+</html>

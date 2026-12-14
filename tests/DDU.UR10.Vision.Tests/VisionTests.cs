@@ -1,0 +1,206 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using DDU.UR10.TestKit;
+
+namespace DDU.UR10.Vision.Tests;
+
+public static class QrCodeTests
+{
+    static string Hash(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s))).ToLowerInvariant();
+
+    // Reference hashes from Python's qrcode library (conformance/qr_check.py compares many more cases).
+    [Test]
+    public static void PairingUrlMatchesPythonQrcode()
+    {
+        var qr = QrCode.Encode("https://172.16.16.41:8443/#k=Qx3_9aZk2LmN0pRsTuVwXy", QrCode.Ecc.M, 3);
+        Assert.Equal(4, qr.Version, "version");
+        Assert.Equal("33810d6cd42e93fccb1556264a43ada6d6a482f31ca5522cd6fd9fa5cd913c42", Hash(qr.ToBitString()), "matrix");
+    }
+
+    [Test]
+    public static void Version9MatchesPythonQrcode()
+    {
+        var qr = QrCode.Encode("https://10.0.0.5:8443/" + new string('q', 150), QrCode.Ecc.M, 5);
+        Assert.Equal(9, qr.Version, "version");
+        Assert.Equal("64fe223ccca697901d86d1663cc1dc354f97f0d0c877e1879cc683fbe230bd0d", Hash(qr.ToBitString()), "matrix");
+    }
+
+    [Test]
+    public static void TooLongTextIsRefused() =>
+        Assert.Throws<ArgumentException>(() => QrCode.Encode(new string('x', 400)), "400 bytes");
+
+    [Test]
+    public static void SvgHasOnePathPerCode()
+    {
+        string svg = QrCode.Encode("hello").ToSvg();
+        Assert.True(svg.StartsWith("<svg", StringComparison.Ordinal) && svg.Contains("<path"), "svg");
+    }
+}
+
+public static class FrameAnalysisTests
+{
+    static byte[] Jpeg(int w, int h, bool blur)
+    {
+        using var bmp = new Bitmap(w, h);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.White);
+            for (int y = 0; y < h; y += 16)
+            for (int x = (y / 16) % 2 * 16; x < w; x += 32)
+                g.FillRectangle(Brushes.Black, x, y, 16, 16);
+        }
+        if (!blur) return FrameAnalysis.EncodeJpeg(bmp, 90);
+        using var small = new Bitmap(w / 8, h / 8);
+        using (var g = Graphics.FromImage(small))
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            g.DrawImage(bmp, 0, 0, w / 8, h / 8);
+        }
+        using var big = new Bitmap(w, h);
+        using (var g = Graphics.FromImage(big))
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            g.DrawImage(small, 0, 0, w, h);
+        }
+        return FrameAnalysis.EncodeJpeg(big, 90);
+    }
+
+    [Test]
+    public static void ReadsJpegSizeFromHeader()
+    {
+        Assert.Equal((320, 200), FrameAnalysis.ReadJpegSize(Jpeg(320, 200, false)), "size");
+        Assert.Equal(null, FrameAnalysis.ReadJpegSize(Encoding.ASCII.GetBytes("not a jpeg")), "garbage");
+    }
+
+    [Test]
+    public static void SharpPictureScoresHigherThanBlurred()
+    {
+        var sharp = FrameAnalysis.Analyze(Jpeg(960, 540, false));
+        var blurred = FrameAnalysis.Analyze(Jpeg(960, 540, true));
+        Assert.Equal(960, sharp.Width, "width");
+        Assert.True(sharp.Sharpness > 3 * blurred.Sharpness, $"sharp {sharp.Sharpness:F0} vs blurred {blurred.Sharpness:F0}");
+    }
+
+    [Test]
+    public static void ChangeScoreIsZeroForTheSamePicture()
+    {
+        var a = FrameAnalysis.Analyze(Jpeg(640, 480, false));
+        var b = FrameAnalysis.Analyze(Jpeg(640, 480, true));
+        Assert.Equal(0.0, FrameAnalysis.ChangeScore(a.Small, a.Small), "same");
+        Assert.True(FrameAnalysis.ChangeScore(a.Small, b.Small) > 0.05, "different");
+    }
+
+    [Test]
+    public static void RejectsNonJpeg() =>
+        Assert.Throws<InvalidDataException>(() => FrameAnalysis.Analyze(Encoding.ASCII.GetBytes("GIF89a....")), "gif");
+}
+
+public static class NetworkTests
+{
+    [Test]
+    public static void PrivateRanges()
+    {
+        foreach (string a in new[] { "10.1.2.3", "172.16.16.41", "172.31.0.1", "192.168.137.1", "172.20.10.2" })
+            Assert.True(PhoneNetworks.IsPrivate(IPAddress.Parse(a)), a);
+        foreach (string a in new[] { "8.8.8.8", "172.32.0.1", "169.254.1.1", "127.0.0.1" })
+            Assert.False(PhoneNetworks.IsPrivate(IPAddress.Parse(a)), a);
+    }
+
+    [Test]
+    public static void MdnsNamesBecomeRealAddresses()
+    {
+        string sdp = "a=candidate:1 1 udp 2122260223 4f1c2a3b-9d8e-4f00-a1b2-c3d4e5f60708.local 54321 typ host";
+        string fixedSdp = CameraHub.RealIp(sdp, IPAddress.Parse("172.16.16.50"));
+        Assert.True(fixedSdp.Contains("172.16.16.50 54321") && !fixedSdp.Contains(".local"), fixedSdp);
+    }
+}
+
+public static class HttpTests
+{
+    static HttpConnection Connection(string raw) =>
+        new(new MemoryStream(Encoding.ASCII.GetBytes(raw)), IPAddress.Loopback, IPAddress.Loopback);
+
+    [Test]
+    public static async Task ParsesRequestWithBodyAndCookie()
+    {
+        var c = Connection("POST /frame?after=3&x=a%20b HTTP/1.1\r\nHost: h\r\nCookie: a=1; pv_device=tok\r\nContent-Type: image/jpeg\r\nContent-Length: 3\r\n\r\nxyz");
+        var r = await c.ReadAsync(100, TimeSpan.FromSeconds(5), CancellationToken.None);
+        Assert.True(r is not null, "request");
+        Assert.Equal("POST", r!.Method, "method");
+        Assert.Equal("/frame", r.Path, "path");
+        Assert.Equal("a b", r.Query["x"], "query");
+        Assert.Equal("tok", r.Cookie("pv_device"), "cookie");
+        Assert.Equal("image/jpeg", r.ContentType, "type");
+        Assert.Equal("xyz", Encoding.ASCII.GetString(r.Body), "body");
+        Assert.True(r.KeepAlive, "keep-alive");
+    }
+
+    [Test]
+    public static async Task RefusesLargeAndChunkedBodies()
+    {
+        int status = 0;
+        try { await Connection("POST / HTTP/1.1\r\nContent-Length: 999\r\n\r\n").ReadAsync(100, TimeSpan.FromSeconds(5), CancellationToken.None); }
+        catch (HttpConnection.BadRequest e) { status = e.Status; }
+        Assert.Equal(413, status, "too large");
+        status = 0;
+        try { await Connection("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n").ReadAsync(100, TimeSpan.FromSeconds(5), CancellationToken.None); }
+        catch (HttpConnection.BadRequest e) { status = e.Status; }
+        Assert.Equal(411, status, "chunked");
+    }
+
+    [Test]
+    public static async Task ClosedConnectionGivesNull()
+    {
+        var r = await Connection("").ReadAsync(100, TimeSpan.FromSeconds(5), CancellationToken.None);
+        Assert.True(r is null, "null");
+    }
+}
+
+public static class CertificateTests
+{
+    static string TempDir() => Directory.CreateTempSubdirectory("ddu-cert-test-").FullName;
+
+    [Test]
+    public static void ServerCertificateChainsToTheLocalCa()
+    {
+        string dir = TempDir();
+        try
+        {
+            var certs = new Certificates(dir);
+            var context = certs.ContextFor(new[] { IPAddress.Parse("192.168.1.50") });
+            Assert.True(context.TargetCertificate.HasPrivateKey, "server key");
+            using var ca = X509Certificate2.CreateFromPem(File.ReadAllText(Path.Combine(dir, "ca.crt")));
+            using var chain = new X509Chain();
+            chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+            chain.ChainPolicy.CustomTrustStore.Add(ca);
+            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+            bool ok = chain.Build(context.TargetCertificate);
+            Assert.True(ok, "chain: " + string.Join(", ", chain.ChainStatus.Select(s => s.StatusInformation.Trim())));
+            var nc = ca.Extensions["2.5.29.30"];
+            Assert.True(nc is { Critical: true }, "name constraints critical");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Test]
+    public static void NewAddressReissuesAndKeepsTheOldOne()
+    {
+        string dir = TempDir();
+        try
+        {
+            var certs = new Certificates(dir);
+            certs.ContextFor(new[] { IPAddress.Parse("192.168.1.50") });
+            string first = File.ReadAllText(Path.Combine(dir, "server.crt"));
+            certs.ContextFor(new[] { IPAddress.Parse("192.168.1.50") });
+            Assert.Equal(first, File.ReadAllText(Path.Combine(dir, "server.crt")), "same address keeps the certificate");
+            var context = certs.ContextFor(new[] { IPAddress.Parse("10.0.0.7") });
+            string san = context.TargetCertificate.Extensions["2.5.29.17"]!.Format(false);
+            Assert.True(san.Contains("10.0.0.7") && san.Contains("192.168.1.50"), san);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}
