@@ -276,7 +276,7 @@ public sealed class TeleopEngine
             lockedIsProgram = programProblem;
             if (!programProblem) unlockWhenOk = false;   // the user resets the robot, then presses PS
             string how = programProblem
-                ? "press PS to send it again (the robot itself is fine)"
+                ? "press PS to send it (the robot itself is fine)"
                 : "reset the robot on the pendant, then press PS";
             Log("error", $"STOPPED: {problem}. {char.ToUpperInvariant(how[0])}{how[1..]}.");
         }
