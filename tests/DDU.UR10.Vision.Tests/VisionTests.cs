@@ -204,3 +204,91 @@ public static class CertificateTests
         finally { Directory.Delete(dir, true); }
     }
 }
+
+public static class FirewallTests
+{
+    [Test]
+    public static void PortLists()
+    {
+        Assert.True(FirewallCheck.PortMatches("*", 8443), "*");
+        Assert.True(FirewallCheck.PortMatches(null, 8443), "null");
+        Assert.True(FirewallCheck.PortMatches("80, 8443-8450", 8445), "range");
+        Assert.False(FirewallCheck.PortMatches("80,443", 8443), "other ports");
+    }
+
+    [Test]
+    public static void AllowCommandIsPrivateOnly()
+    {
+        string cmd = FirewallCheck.AllowCommand(@"C:\Program Files\Rhino 8\System\Rhino.exe", 8443, 8450);
+        Assert.True(cmd.Contains("dir=in action=allow") && cmd.Contains("localport=8443-8450") && cmd.Contains("remoteip=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"), cmd);
+        Assert.True(cmd.Contains("program=\"C:\\Program Files\\Rhino 8\\System\\Rhino.exe\""), "quoted program path");
+    }
+}
+
+public static class PosedFrameTests
+{
+    static CameraFrame FrameAt(long captured) => new()
+    {
+        Seq = 1, Jpeg = [0xFF, 0xD8], Width = 960, Height = 540, Arrived = captured, LagMs = 0,
+        Sharpness = 100, HiRequest = 0, Device = "test",
+    };
+
+    // 125 Hz samples from t0 for the given seconds; joint 0 moves at `speed` rad/s after `moveAfter` seconds.
+    static DDU.UR10.Core.State.JointHistory History(long t0, double seconds, double moveAfter, double speed)
+    {
+        var h = new DDU.UR10.Core.State.JointHistory();
+        int n = (int)(seconds * 125);
+        double q0 = 0;
+        for (int i = 0; i <= n; i++)
+        {
+            double t = i / 125.0;
+            double v = t >= moveAfter ? speed : 0;
+            if (i > 0 && t >= moveAfter) q0 += speed / 125.0;
+            h.Add(new DDU.UR10.Core.State.JointSample(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(t),
+                [q0, -1.57, 1.57, -1.57, -1.57, 0], [v, 0, 0, 0, 0, 0]));
+        }
+        return h;
+    }
+
+    [Test]
+    public static void StillArmGivesJointsPoseAndStill()
+    {
+        long t0 = DDU.UR10.Core.Time.MonoClock.Now;
+        var h = History(t0, 2.0, moveAfter: 99, speed: 0);
+        var mount = DDU.UR10.Core.Kinematics.Pose.Translation(0, 0, 0.1);
+        var p = PosedFrame.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(1.0)), h, mount);
+        Assert.True(p.Joints is not null, "joints");
+        Assert.Equal(true, p.Still, "still");
+        Assert.False(p.CalibratedFlange, "nominal kinematics without a calibrated flange pose");
+        var flange = DDU.UR10.Core.Kinematics.UR10Kinematics.Forward(p.Joints!);
+        var cam = p.Camera!.Value;
+        var expected = flange * mount;
+        Assert.Near(expected.X, cam.X, 1e-9, "camera x");
+        Assert.Near(expected.Z, cam.Z, 1e-9, "camera z");
+    }
+
+    [Test]
+    public static void MovingArmIsNotStill()
+    {
+        long t0 = DDU.UR10.Core.Time.MonoClock.Now;
+        var h = History(t0, 2.0, moveAfter: 0.8, speed: 0.05);
+        var p = PosedFrame.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(1.0)), h, null);
+        Assert.Equal(false, p.Still, "moving 0.2 s before capture");
+        Assert.True(p.Camera is null, "no mount, no camera pose");
+        // The arm stops moving only after the capture: the window lies in the past, so it is still at 0.7 s.
+        var early = PosedFrame.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(0.75)), h, null);
+        Assert.Equal(true, early.Still, "still before the move");
+    }
+
+    [Test]
+    public static void HistoryNotCoveringTheFrameGivesUnknown()
+    {
+        long t0 = DDU.UR10.Core.Time.MonoClock.Now;
+        var h = History(t0, 1.0, moveAfter: 99, speed: 0);
+        var p = PosedFrame.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(1.5)), h, null);
+        Assert.True(p.Joints is null, "no joints after the history ends");
+        Assert.Equal(null, p.Still, "still unknown");
+        var none = PosedFrame.Locate(FrameAt(t0), null, null);
+        Assert.True(none.Joints is null && none.Still is null && none.Camera is null, "no history");
+    }
+}

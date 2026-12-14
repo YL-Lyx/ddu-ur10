@@ -1,0 +1,69 @@
+using DDU.UR10.Core.Kinematics;
+using DDU.UR10.Core.State;
+using DDU.UR10.Core.Time;
+
+namespace DDU.UR10.Vision;
+
+/// <summary>
+/// A camera frame plus the robot state when it was taken: the "DDU Camera Frame" that Grasshopper passes on.
+/// Poses are in the robot base frame (= Rhino world) in metres. The camera pose uses the optical convention:
+/// Z = line of sight, X = image right, Y = image down (OpenCV, ROS REP 103 "_optical" frames).
+/// </summary>
+public sealed class PosedFrame
+{
+    /// <summary>Half-width of the stillness window, seconds. The window is [Captured - 2w, Captured]: it lies in the
+    /// past because the phone camera's own delay (not measured) only makes the real capture earlier.</summary>
+    public const double StillWindowSeconds = 0.2;
+
+    public required CameraFrame Frame { get; init; }
+
+    /// <summary>Joint angles (radians) at the capture time, or null without a joint history covering it.</summary>
+    public double[]? Joints { get; init; }
+
+    /// <summary>Flange (tool0) pose at the capture time, or null.</summary>
+    public Pose? Flange { get; init; }
+
+    /// <summary>True when <see cref="Flange"/> is the controller's calibrated flange pose, false for nominal kinematics.</summary>
+    public bool CalibratedFlange { get; init; }
+
+    /// <summary>Camera pose at the capture time (flange pose times mount), or null without a mount or flange pose.</summary>
+    public Pose? Camera { get; init; }
+
+    /// <summary>True when no joint moved faster than 0.002 rad/s around the capture time; null when unknown
+    /// (no joint history, or it does not cover the window yet).</summary>
+    public bool? Still { get; init; }
+
+    /// <summary>Looks the frame's capture time up in <paramref name="history"/>.</summary>
+    /// <param name="mount">Camera pose in the flange frame, metres, optical axes; null if not known.</param>
+    public static PosedFrame Locate(CameraFrame frame, IJointHistory? history, Pose? mount)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (history is null) return new PosedFrame { Frame = frame };
+
+        long t = frame.Captured;
+        double[]? joints = history.TryGetJoints(t, out var q) ? q : null;
+        Pose? flange = null;
+        bool calibrated = false;
+        if (history.TryGetFlangePose(t, out var f, out bool cal))
+        {
+            flange = f;
+            calibrated = cal;
+        }
+
+        bool? still = null;
+        long w = MonoClock.FromSeconds(StillWindowSeconds);
+        var (first, last) = history.Range;
+        if (first != 0 && first <= t - 2 * w && last >= t)
+            still = history.IsStill(t - w, StillWindowSeconds);
+
+        return new PosedFrame
+        {
+            Frame = frame,
+            Joints = joints,
+            Flange = flange,
+            CalibratedFlange = calibrated,
+            Camera = flange is Pose fl && mount is Pose m ? fl * m : null,
+            Still = still,
+        };
+    }
+}
