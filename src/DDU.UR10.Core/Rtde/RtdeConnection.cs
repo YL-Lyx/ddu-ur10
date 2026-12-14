@@ -9,6 +9,10 @@ namespace DDU.UR10.Core.Rtde;
 public readonly record struct ControllerVersion(uint Major, uint Minor, uint Bugfix, uint Build)
 {
     public override string ToString() => $"{Major}.{Minor}.{Bugfix}.{Build}";
+
+    /// <summary>True if this version is at least major.minor.bugfix (the build number is ignored).</summary>
+    public bool AtLeast(uint major, uint minor, uint bugfix = 0) =>
+        Major != major ? Major > major : Minor != minor ? Minor > minor : Bugfix >= bugfix;
 }
 
 /// <summary>An output recipe as accepted by the controller.</summary>
@@ -30,6 +34,28 @@ public sealed record RtdeRecipe(int Id, IReadOnlyList<string> Names, IReadOnlyLi
     }
 }
 
+/// <summary>
+/// The controller's answer to an input setup, whether accepted or not. <see cref="Types"/> has one entry per name:
+/// a type such as "DOUBLE" or "INT32", "IN_USE" when another client (RTDE, fieldbus, URCap) holds the variable, or
+/// "NOT_FOUND". The recipe is valid only when the id is not 0 and no entry is IN_USE or NOT_FOUND.
+/// </summary>
+public sealed record RtdeInputSetup(int Id, IReadOnlyList<string> Names, IReadOnlyList<string> Types)
+{
+    public IReadOnlyList<string> InUse => Names.Where((_, i) => Types[i] == "IN_USE").ToArray();
+
+    public IReadOnlyList<string> NotFound =>
+        Names.Where((_, i) => Types[i] != "IN_USE" && RtdeProtocol.SizeOf(Types[i]) < 0).ToArray();
+
+    public bool IsValid => Id != 0 && InUse.Count == 0 && NotFound.Count == 0;
+}
+
+/// <summary>An input recipe accepted by the controller: write it with <see cref="RtdeConnection.SendInputs"/>.</summary>
+public sealed record RtdeInputRecipe(int Id, IReadOnlyList<string> Names, IReadOnlyList<string> Types)
+{
+    /// <summary>Bytes of packed data after the recipe id.</summary>
+    public int PayloadSize => Types.Sum(RtdeProtocol.SizeOf);
+}
+
 /// <summary>Raised when the controller rejects a recipe: lists the names it does not know or that are in use.</summary>
 public sealed class RtdeRecipeException(string message, IReadOnlyList<string> notFound, IReadOnlyList<string> inUse)
     : IOException(message)
@@ -39,13 +65,17 @@ public sealed class RtdeRecipeException(string message, IReadOnlyList<string> no
 }
 
 /// <summary>
-/// One synchronous RTDE connection. Not thread-safe: one thread drives it.
+/// One synchronous RTDE connection. One thread drives the setup and the reads.
 /// Read-only use: negotiate, set up outputs, start, then <see cref="ReadData"/> in a loop.
+/// With inputs: also <see cref="SetupInputs"/> before starting; after <see cref="StartStreaming"/>,
+/// <see cref="SendInputs"/> may be called from one other thread while the first one keeps reading
+/// (sends are serialised by a lock; the socket allows one reader and one writer at a time).
 /// </summary>
 public sealed class RtdeConnection : IDisposable
 {
     readonly TcpClient client;
     readonly NetworkStream stream;
+    readonly object sendLock = new();
     readonly byte[] header = new byte[RtdeProtocol.HeaderSize];
     byte[] payload = new byte[4096];
 
@@ -133,6 +163,60 @@ public sealed class RtdeConnection : IDisposable
         return new RtdeRecipe(id, names.ToArray(), types);
     }
 
+    /// <summary>
+    /// Sends an input setup and returns the controller's answer without judging it. The reply has a recipe id in
+    /// protocol v1 and v2 alike. A valid answer claims the variables for this connection until it closes, so a probe
+    /// should close the connection right after (and never send START on it).
+    /// </summary>
+    public RtdeInputSetup TrySetupInputs(IReadOnlyList<string> names)
+    {
+        if (names.Count == 0) throw new ArgumentException("An input recipe needs at least one variable.", nameof(names));
+        Send(RtdeProtocol.SetupInputs, Encoding.ASCII.GetBytes(string.Join(",", names)));
+        var r = Expect(RtdeProtocol.SetupInputs);
+        if (r.Length < 1) throw new InvalidDataException("Empty input setup reply.");
+        int id = r[0];
+        string[] types = Encoding.ASCII.GetString(r[1..]).Split(',');
+        if (types.Length != names.Count)
+            throw new InvalidDataException($"Input setup reply has {types.Length} types for {names.Count} names.");
+        return new RtdeInputSetup(id, names.ToArray(), types);
+    }
+
+    /// <summary>Sets up an input recipe. Throws <see cref="RtdeRecipeException"/> naming the variables that are
+    /// in use by another client or unknown to this controller.</summary>
+    public RtdeInputRecipe SetupInputs(IReadOnlyList<string> names)
+    {
+        var setup = TrySetupInputs(names);
+        if (!setup.IsValid)
+        {
+            var notFound = setup.NotFound;
+            var inUse = setup.InUse;
+            string detail = notFound.Count == 0 && inUse.Count == 0
+                ? "recipe id 0"
+                : $"in use by another client: {(inUse.Count == 0 ? "none" : string.Join(", ", inUse))}; " +
+                  $"not found: {(notFound.Count == 0 ? "none" : string.Join(", ", notFound))}";
+            throw new RtdeRecipeException($"The controller rejected the input recipe ({detail}).", notFound, inUse);
+        }
+        return new RtdeInputRecipe(setup.Id, setup.Names, setup.Types);
+    }
+
+    /// <summary>
+    /// Writes one input data package: <paramref name="values"/> in recipe order, one per variable (integer types
+    /// need integral values). Thread-safe with respect to other sends; does not allocate for small recipes.
+    /// </summary>
+    public void SendInputs(RtdeInputRecipe recipe, ReadOnlySpan<double> values)
+    {
+        if (values.Length != recipe.Names.Count)
+            throw new ArgumentException($"{values.Length} values for {recipe.Names.Count} input variables.", nameof(values));
+        int size = RtdeProtocol.HeaderSize + 1 + recipe.PayloadSize;
+        Span<byte> p = size <= 512 ? stackalloc byte[size] : new byte[size];
+        BinaryPrimitives.WriteUInt16BigEndian(p, (ushort)size);
+        p[2] = RtdeProtocol.DataPackage;
+        p[3] = (byte)recipe.Id;
+        int at = 4;
+        for (int i = 0; i < values.Length; i++) at += RtdeProtocol.Encode(recipe.Types[i], values[i], p[at..]);
+        lock (sendLock) stream.Write(p);
+    }
+
     public void StartStreaming()
     {
         Send(RtdeProtocol.Start, []);
@@ -181,7 +265,7 @@ public sealed class RtdeConnection : IDisposable
     void Send(byte type, ReadOnlySpan<byte> body)
     {
         var p = RtdeProtocol.Packet(type, body);
-        stream.Write(p, 0, p.Length);
+        lock (sendLock) stream.Write(p, 0, p.Length);
     }
 
     ReadOnlySpan<byte> Expect(byte type)

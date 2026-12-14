@@ -1,3 +1,4 @@
+using DDU.UR10.Core.Kinematics;
 using DDU.UR10.Core.State;
 using DDU.UR10.Core.Time;
 
@@ -61,6 +62,13 @@ public sealed class RtdeReader : IDisposable
 
     /// <summary>Called on the reader thread for every state. Keep handlers short; exceptions are swallowed.</summary>
     public event Action<RobotState>? StateReceived;
+
+    /// <summary>
+    /// Asked once per packet on the reader thread, before the sample goes into <see cref="History"/>: true when
+    /// actual_TCP_pose is the flange (our program runs with a zero TCP), so the sample carries it as the controller's
+    /// calibrated flange pose. Set by <c>UrController</c>; null or an exception counts as false.
+    /// </summary>
+    public Func<bool>? TcpIsFlange { get; set; }
 
     public RtdeStats Stats
     {
@@ -192,7 +200,14 @@ public sealed class RtdeReader : IDisposable
                 iScaling >= 0 ? row[iScaling] : double.NaN,
                 iFraction >= 0 ? row[iFraction] : double.NaN);
 
-            History.Add(new JointSample(t, state.Q, state.Qd));
+            Pose? flange = null;
+            var isFlange = TcpIsFlange;
+            if (isFlange is not null)
+            {
+                try { if (isFlange()) flange = Pose.FromUrPose(state.TcpPose); }
+                catch { /* treated as "not the flange" */ }
+            }
+            History.Add(new JointSample(t, state.Q, state.Qd, flange));
             latest = state;
             CountPacket(arrival);
 
