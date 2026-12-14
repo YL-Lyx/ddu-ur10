@@ -33,13 +33,17 @@ Reconnect the original tool definitions when reopening saved records.
 
 ## Ginger definition
 
-`DDU_UR10_Teleop_Ginger.gh` is the same wiring for the real robot, in five groups:
-Robots (Load Robot System `DDU-UR10-Ginger`, two Create Tool), Mode, EGH Gripper, UR Teleop, Record Targets → Create Program.
+`DDU_UR10_Teleop_Ginger.gh` is the same wiring for the real robot, in six groups:
+Robots (Load Robot System `DDU-UR10-Ginger`, two Create Tool), Mode, EGH Gripper, UR Teleop, Record Targets → Create Program,
+and Agent Connector (DESIGN.md section 14: toggles Agent off, Read on, Edit off; Robot permission Confirm; Session from
+UR Teleop).
 One Mode list (Sim, Rehearse, Real) feeds both UR Teleop and EGH Gripper. It is saved with Mode Real and Run off,
 so opening it connects to nothing. The real gripper stays off until Enable; its tool still goes to UR Teleop, so the
 arm can be driven before the gripper is enabled (Cross and Circle then do nothing).
 Create Program shows an error until the first pose is recorded.
 Regenerate it with `DDU.UR10.GH.Smoke.exe --robots-example <tutorial .gh> <output .gh>`; this also checks it.
+To add only the Agent group to a definition you have changed and saved, use
+`DDU.UR10.GH.Smoke.exe --add-agent <your .gh> <output .gh>`: every object of the file is kept.
 
 ## Run behavior
 
