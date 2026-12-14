@@ -9,7 +9,7 @@ using DDU.UR10.Probe;
 //   DDU.UR10.Probe script [double-base int-base]  print the teleop URScript program (offline, sends nothing)
 //   DDU.UR10.Probe egh <turck-ip> [seconds]     EGH gripper status over the TURCK (Modbus 502, reads only)
 //   DDU.UR10.Probe pad [seconds]                DualSense over raw HID (read access only)
-//   DDU.UR10.Probe teleop-link <robot-ip> [s]   what UR Teleop real mode sees before PS (state + read-only preflight)
+//   DDU.UR10.Probe teleop-link <robot-ip> [s]   what UR Teleop real mode sees before program startup (state + read-only preflight)
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 

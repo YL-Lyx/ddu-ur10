@@ -25,6 +25,7 @@ public sealed class TeleopHandle
 
     /// <summary>Instance id of the UR Teleop component.</summary>
     public Guid Owner { get; }
+    internal RobotBinding? Binding { get; set; }
 
     /// <summary>The running session, or null while Run is false.</summary>
     public TeleopSession? Session => current();
@@ -74,6 +75,11 @@ public sealed class GripperHandle
     }
 
     public IGripper Gripper { get; }
+    internal string? RobotName { get; init; }
+    internal object? OpenTool { get; init; }
+    internal object? CloseTool { get; init; }
+    internal object? ToolAt(double width) => !double.IsFinite(width) || width >= OpenWidthMm * 0.5
+        ? OpenTool ?? CloseTool : CloseTool ?? OpenTool;
     public double OpenWidthMm { get; }
 
     /// <summary>User meshes in the flange frame at the zero pose (flange at the world origin, flange z = world z), jaws open.</summary>

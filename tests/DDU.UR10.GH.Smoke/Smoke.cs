@@ -17,7 +17,7 @@ namespace DDU.UR10.GH.Smoke;
 /// Builds UR Cell → EGH Gripper → UR Teleop → Teleop Recorder in a headless Grasshopper document, solves it and checks
 /// the outputs, in simulation. Never connects to a robot or a gripper.
 /// </summary>
-internal static class Smoke
+internal static partial class Smoke
 {
     static int failures, passes;
 
@@ -45,7 +45,11 @@ internal static class Smoke
             catch (Exception e) { Console.WriteLine("Robots not loaded: " + e.Message); }
         }
         Console.WriteLine("Robots bridge: " + RobotsBridge.Status);
-        try { Body(RobotsBridge.Current is not null); }
+        try
+        {
+            if (args is ["--robots-example", var source, var dest]) RobotsExample(source, dest);
+            else Body(RobotsBridge.Current is not null);
+        }
         catch (Exception e)
         {
             failures++;
@@ -196,7 +200,10 @@ internal static class Smoke
         Solve(doc);
         status = Out(teleop, 3) is [GH_String s2] ? s2.Value : "";
         Check(status.Contains("real-robot rules") && status.Contains("Dead-man (L1): released"), "rehearse: dead-man needed");
+        SetBool(teleop.Params.Input[5], false);
+        Solve(doc);
         SetText(teleop.Params.Input[4], "Real");
+        SetBool(teleop.Params.Input[5], true);
         var noLimits = CellConfig.Simulation();
         Set<Param_GenericObject, IGH_Goo>(teleop.Params.Input[1], new GH_Cell(noLimits));
         teleop.Params.Input[1].RemoveAllSources();

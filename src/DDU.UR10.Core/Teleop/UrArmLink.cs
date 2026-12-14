@@ -7,7 +7,7 @@ namespace DDU.UR10.Core.Teleop;
 /// <summary>
 /// The real robot for teleop: <see cref="IArmLink"/> over <see cref="UrController"/> (RTDE state on 30004, our
 /// URScript program over 30002). <see cref="Start"/> only reads. The program is sent by
-/// <see cref="TryStartProgram"/> (PS on the pad) and starts halted; <see cref="Rearm"/> (L1) lets it move.
+/// <see cref="TryStartProgram"/> (explicit Run) and starts halted; <see cref="Rearm"/> (L1) lets it move.
 /// </summary>
 public sealed class UrArmLink : IArmLink
 {
@@ -57,7 +57,7 @@ public sealed class UrArmLink : IArmLink
 
     /// <summary>
     /// Why the arm may not move now. Robot problems (state, robot mode, safety mode) come first: only the user resets
-    /// those on the pendant. A missing program is the PC's own problem: PS sends it again.
+    /// those on the pendant. A fresh Run can request a program.
     /// </summary>
     string Problem(out bool program)
     {
@@ -91,7 +91,7 @@ public sealed class UrArmLink : IArmLink
 
     /// <summary>
     /// The controller asks for commands only while our program runs. Without it the teleop still has to run once per
-    /// packet (the pad's PS sends the program, the status updates), so it is called here and its output dropped.
+    /// packet (the Run request and status updates), so it is called here and its output dropped.
     /// </summary>
     void OnState(RobotState state)
     {
@@ -109,7 +109,16 @@ public sealed class UrArmLink : IArmLink
         ur.Connect();
     }
 
-    public bool TryStartProgram(bool replaceRunning, out string reason) => ur.TryStartProgram(replaceRunning, out reason);
+    public bool TryStartProgram(bool replaceRunning, out string reason)
+    {
+        var check = ur.RunPreflightAsync().GetAwaiter().GetResult();
+        if (check.Refusal != null || check.Model != "UR10")
+        {
+            reason = check.Refusal ?? "Robot model could not be verified as UR10.";
+            return false;
+        }
+        return ur.TryStartProgram(replaceRunning, out reason);
+    }
 
     public void Rearm() => ur.Rearm();
 

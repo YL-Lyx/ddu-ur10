@@ -44,7 +44,7 @@ internal sealed class StatusPanel : Form
         this.owner = owner;
         Title = "UR10 + EGH live status";
         Resizable = true;
-        ClientSize = new Size(900, 560);
+        ClientSize = new Size(1120, 610);
         Padding = new Padding(10);
 
         slower = new Button { Text = "Slower" };
@@ -59,7 +59,7 @@ internal sealed class StatusPanel : Form
         left.Items.Add(Group("Gripper", ["Opening (inserts)", "State", "Last result"]));
 
         var right = new StackLayout { Spacing = 8, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        right.Items.Add(Group("TCP (robot base = Rhino world)", ["X Y Z", "RX RY RZ", "Actual speed"]));
+        right.Items.Add(Group("Control point (robot base)", ["X Y Z", "RX RY RZ", "Actual speed"]));
         right.Items.Add(Group("Joints", ["Base", "Shoulder", "Elbow", "Wrist 1", "Wrist 2", "Wrist 3"]));
         log = new TextArea { ReadOnly = true, Wrap = true, Height = 170, Font = new Font(FontFamilies.Monospace, 8) };
         right.Items.Add(new GroupBox { Text = "Messages", Content = log });
@@ -147,10 +147,11 @@ internal sealed class StatusPanel : Form
         Set("Speed cap", string.Format(c, "{0:F0} mm/s ({1})", st.Cap * 1000, st.CellName));
         if (!st.DeadmanRequired) Set("Dead-man (L1)", "not needed (simulation)", Grey);
         else Set("Dead-man (L1)", st.Deadman ? "held" : "released: the arm does not move", st.Deadman ? Green : Orange);
-        Set("Lock", st.Locked.Length > 0 ? $"LOCKED: {st.Locked} (PS unlocks)" : "not locked", st.Locked.Length > 0 ? Red : Green);
-        if (st.WaitingForNeutral) Set("Arming", "let go of the sticks" + (st.DeadmanRequired ? ", then press L1" : ""), Orange);
+        Set("Lock", st.Locked.Length > 0 ? $"LOCKED: {st.Locked}" : "not locked", st.Locked.Length > 0 ? Red : Green);
+        if (st.Locked.Length > 0 || !st.PadConnected) Set("Arming", "Inactive", Orange);
+        else if (st.WaitingForNeutral) Set("Arming", "let go of the sticks" + (st.DeadmanRequired ? ", then press L1" : ""), Orange);
         else if (st.WaitingForArm) Set("Arming", "press L1 with the sticks released", Orange);
-        else Set("Arming", "armed", Green);
+        else Set("Arming", TeleopComponent.ShortStatus(st), st.DeadmanRequired && !st.Deadman ? Orange : Green);
         Set("Servo", ServoCore.Describe(st.Servo) + string.Format(c, " (condition {0:F0})", st.ConditionNumber),
             st.Servo == ServoStatus.Ok ? Green : Orange);
         if (st.LimitHit is null) Set("Cell limits", "off (no cell)", Grey);

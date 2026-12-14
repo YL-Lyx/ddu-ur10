@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Windows.Forms;
 using DDU.UR10.Core.Kinematics;
+using DDU.UR10.Core.Gripper;
 using DDU.UR10.Core.Teleop;
 using DDU.UR10.GH.Bridge;
 using GH_IO.Serialization;
@@ -18,8 +19,9 @@ namespace DDU.UR10.GH.Components.Teleop;
 /// ① UR Teleop: drive a UR10 with a DualSense, in simulation or on the real robot, and show it live in Rhino.
 /// The arm only moves from the controller; this component never moves it by itself.
 /// </summary>
-public sealed class TeleopComponent : GH_Component
+public class TeleopComponent : GH_Component
 {
+    protected virtual bool Native => false;
     static readonly Guid Id = new("5f0c2b8e-3a71-4d8e-9b0a-6c1d2e4f7a90");
 
     readonly Guid owner = Guid.NewGuid();          // this object, also after copy / paste (InstanceGuid may repeat)
@@ -31,6 +33,8 @@ public sealed class TeleopComponent : GH_Component
     TeleopDisplay.CellScene? scene;
     BoundingBox bounds = BoundingBox.Empty;
     GripperHandle? gripper;
+    Mesh[] preview = [];
+    static readonly Rhino.Display.DisplayMaterial NativeMaterial = new(Color.FromArgb(167, 182, 191));
     System.Threading.Timer? timer;
     long lastSolveTicks;
     string lastSignature = "";
@@ -39,6 +43,8 @@ public sealed class TeleopComponent : GH_Component
     bool showCell = true;
     bool awake;
     bool confirmPending;
+    readonly RunEdge runEdge = new();
+    string? acceptedRun;
     bool confirmDeclined;   // "No" to the cell question: not asked again until Run goes off and on
     readonly object logGate = new();
     readonly List<TeleopMessage> recent = [];
@@ -48,13 +54,13 @@ public sealed class TeleopComponent : GH_Component
         : base("UR Teleop", "Teleop",
             "Drives a UR10 with a DualSense controller, in simulation or on the real robot, and shows the arm live in Rhino. " +
             "Hold L1 (real robot / rehearsal) and use the sticks; the arm never moves by itself. Right-click for the status panel.",
-            DDU_UR10Info.Tab, "Teleop")
+            DDU_UR10Info.Tab, "Teleoperation")
     {
         handle = new TeleopHandle(owner, () => session);
     }
 
     public override Guid ComponentGuid => Id;
-    public override GH_Exposure Exposure => GH_Exposure.primary;
+    public override GH_Exposure Exposure => GH_Exposure.hidden;
     protected override Bitmap Icon => TeleopIcons.Teleop;
 
     internal TeleopSession? Session => session;
@@ -62,6 +68,17 @@ public sealed class TeleopComponent : GH_Component
 
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
+        if (Native)
+        {
+            p.AddGenericParameter("Robot", "Robot", "Robots Load Robot System, UR10.", GH_ParamAccess.item);
+            p.AddGenericParameter("Tool", "Tool", "Create Tool, Load Tool or the SCHUNK cluster output.", GH_ParamAccess.item);
+            p.AddGenericParameter("Gripper", "Gripper", "Optional EGH Gripper handle.", GH_ParamAccess.item);
+            p.AddTextParameter("Mode", "Mode", "Sim, Rehearse or Real.", GH_ParamAccess.item, "Sim");
+            p.AddBooleanParameter("Run", "Run", "Start the session. A fresh Real Run requests a halted program after checks.", GH_ParamAccess.item, false);
+            p.AddGeometryParameter("Obstacles", "Obstacles", "Additional obstacles in Rhino world coordinates.", GH_ParamAccess.list);
+            p[0].Optional = p[1].Optional = p[2].Optional = p[5].Optional = true;
+            return;
+        }
         p.AddGenericParameter("Robot", "Robot",
             "Optional Robots RobotSystem (UR10). Not needed: the plugin has its own UR10 model.", GH_ParamAccess.item);
         p.AddGenericParameter("Cell", "Cell",
@@ -75,20 +92,29 @@ public sealed class TeleopComponent : GH_Component
         p.AddTextParameter("Mode", "Mode",
             "Sim = simulation. Rehearse = simulation with the real-robot rules (hold L1, slow start, the cell's limits). " +
             "Real = the robot of the cell.", GH_ParamAccess.item, "Sim");
-        p.AddBooleanParameter("Run", "Run", "Connect a Toggle. True starts the controller and the arm; false stops them.",
+        p.AddBooleanParameter("Run", "Run", "Connect a Toggle. A fresh Real Run requests a halted program after checks, false stops them.",
             GH_ParamAccess.item, false);
         for (int i = 0; i < 4; i++) p[i].Optional = true;
     }
 
     protected override void RegisterOutputParams(GH_OutputParamManager p)
     {
+        if (Native)
+        {
+            p.AddGenericParameter("Target", "Target", "Robots JointTarget with the selected tool.", GH_ParamAccess.item);
+            p.AddNumberParameter("Joints", "Joints", "Current joint angles in radians.", GH_ParamAccess.list);
+            p.AddPlaneParameter("TCP", "TCP", "Robots TCP in Rhino world coordinates.", GH_ParamAccess.item);
+            p.AddGenericParameter("Session", "Session", "Connect Record Targets or Phone Camera.", GH_ParamAccess.item);
+            p.AddTextParameter("Status", "Status", "Connection, control state and diagnostics.", GH_ParamAccess.item);
+            return;
+        }
         p.AddNumberParameter("Joints", "Joints", "6 joint angles in radians, the same values as on the UR controller.", GH_ParamAccess.list);
         p.AddPlaneParameter("TCP", "TCP", "The TCP (between the finger inserts) in robot base coordinates = Rhino world.", GH_ParamAccess.item);
         p.AddGenericParameter("Target", "Target", "With Robots installed: a Robots JointTarget of the current pose (with the gripper's tool).",
             GH_ParamAccess.item);
         p.AddTextParameter("Status", "Status", "Mode, controller, speed, dead-man, lock, limits, robot, gripper and the latest messages.",
             GH_ParamAccess.item);
-        p.AddGenericParameter("Session", "Session", "For Teleop Recorder and DDU Camera: the run's joint history and status.",
+        p.AddGenericParameter("Session", "Session", "For Teleop Recorder and Phone Camera: the run's joint history and status.",
             GH_ParamAccess.item);
     }
 
@@ -98,19 +124,21 @@ public sealed class TeleopComponent : GH_Component
         da.GetData(0, ref robotIn);
         da.GetData(1, ref cellIn);
         var obstacles = new List<GeometryBase>();
-        da.GetDataList(2, obstacles);
-        da.GetData(3, ref gripperIn);
+        da.GetDataList(Native ? 5 : 2, obstacles);
+        da.GetData(Native ? 2 : 3, ref gripperIn);
         string modeText = "Sim";
-        da.GetData(4, ref modeText);
+        da.GetData(Native ? 3 : 4, ref modeText);
         bool run = false;
-        da.GetData(5, ref run);
+        bool validRun = da.GetData(Native ? 4 : 5, ref run);
+        bool rising = runEdge.Observe(validRun, run);
+        if (!run) acceptedRun = null;
         lastSolveTicks = Stopwatch.GetTimestamp();
         double units = TeleopInputs.UnitsPerMetre;
 
-        da.SetData(4, new GH_TeleopSession(handle));
+        da.SetData(Native ? 3 : 4, new GH_TeleopSession(handle));
 
-        var baseCell = TeleopInputs.Cell(cellIn, out string? cellError);
-        if (cellError is not null) AddRuntimeMessage(GH_RuntimeMessageLevel.Error, cellError);
+        CellConfig? baseCell;
+        if (Native) preview = [];
         if (!TeleopInputs.Mode(modeText, out var mode))
         {
             AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Mode '{modeText}': use Sim, Rehearse or Real.");
@@ -118,12 +146,47 @@ public sealed class TeleopComponent : GH_Component
             return;
         }
         gripper = TeleopInputs.Gripper(gripperIn);
-        if (gripperIn is not null && gripper is null)
-            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Gripper: connect the output of EGH Gripper.");
-        if (robotIn is not null)
-            AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "Robot: the built-in UR10 model is used for motion and display.");
+        var toBase = Transform.Identity;
+        try
+        {
+            if (gripperIn != null && gripper == null)
+                throw new ArgumentException("Connect the Gripper output of EGH Gripper.");
+            if (gripper != null && (gripper.Gripper is not SimGripper) && mode != TeleopMode.Real)
+                throw new ArgumentException("A hardware gripper cannot be controlled in Sim or Rehearse.");
+            if (Native)
+            {
+                if (gripper != null && mode == TeleopMode.Real && gripper.Gripper is SimGripper)
+                    throw new ArgumentException("Match the gripper mode or disconnect the Gripper input.");
+                if (Params.Input[1].SourceCount > 0 && cellIn == null)
+                    throw new ArgumentException("Connected Tool has no data.");
+                if (Params.Input[2].SourceCount > 0 && gripperIn == null)
+                    AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "EGH Gripper is off: X and O do nothing until you press its Enable.");
+                var binding = RobotBinding.Create(robotIn, cellIn, gripper, mode, out var config);
+                if (handle.Binding?.Name != binding.Name) idleJoints = null;
+                handle.Binding = binding;
+                baseCell = config;
+                toBase = Transform.PlaneToPlane(binding.Base, Plane.WorldXY);
+                toBase = Transform.Scale(Point3d.Origin, units / 1000) * toBase *
+                    Transform.Scale(Point3d.Origin, 1000 / units);
+            }
+            else
+            {
+                baseCell = TeleopInputs.Cell(cellIn, out var error);
+                if (error != null) throw new ArgumentException(error);
+                if (robotIn != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "Legacy preview. Use the visible UR Teleop (DDU UR10 > Teleoperation) for Robot System input.");
+            }
+        }
+        catch (Exception ex)
+        {
+            StopSession();
+            handle.Binding = null;
+            Message = "Off";
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, ex.Message);
+            da.SetData(Native ? 4 : 3, ex.Message);
+            return;
+        }
 
-        var extra = obstacles.Where(g => g is not null).Select((g, i) => ($"obstacle {i + 1}", g.GetBoundingBox(true)))
+        var extra = obstacles.Where(g => g is not null).Select((g, i) => ($"obstacle {i + 1}", g.GetBoundingBox(toBase)))
             .Where(x => x.Item2.IsValid).ToList();
         var effective = WithObstacles(baseCell, extra, units);
 
@@ -132,21 +195,32 @@ public sealed class TeleopComponent : GH_Component
             StopSession();
             confirmDeclined = false;
             cell = effective;
-            scene = TeleopDisplay.BuildCell(effective, extra, units);
+            scene = TeleopDisplay.BuildCell(effective, [], units);
             bounds = TeleopDisplay.Bounds(effective, extra, units);
             idleJoints ??= effective?.HomeRad ?? TeleopEngine.SimHome;
             Message = "Off";
-            da.SetData(3, "Off. Set Run to true to start (" + ModeName(mode) + ").");
+            da.SetData(Native ? 4 : 3, "Off. Set Run to true to start (" + ModeName(mode) + ").");
             OutputPose(da, idleJoints, effective, units);
             return;
         }
 
+        string key = SessionKey(mode, effective);
+        if (acceptedRun != key) acceptedRun = null;
+        if (mode == TeleopMode.Real && confirmPending) return;
+        if (mode == TeleopMode.Real && !rising && (session == null || sessionKey != key) && acceptedRun != key)
+        {
+            StopSession();
+            Message = "Real · Off";
+            da.SetData(Native ? 4 : 3, "Switch Run off and on to start a new real session.");
+            return;
+        }
+        acceptedRun = null;
         if (mode == TeleopMode.Real && !CheckReal(effective, out string realProblem))
         {
             AddRuntimeMessage(GH_RuntimeMessageLevel.Error, realProblem);
             StopSession();
             Message = "Real: refused";
-            da.SetData(3, realProblem);
+            da.SetData(Native ? 4 : 3, realProblem);
             return;
         }
         if (mode == TeleopMode.Real && effective is { ConfirmedByUser: false } && confirmDeclined)
@@ -154,21 +228,20 @@ public sealed class TeleopComponent : GH_Component
             StopSession();
             Message = "Real: off";
             string off = $"Real mode is off: you answered that the limits of cell {effective.Name} do not describe the real cell. " +
-                         "Correct the cell file (right-click UR Cell), then set Run to false and true again.";
+                         "Check the robot profile, then set Run to false and true again.";
             AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, off);
-            da.SetData(3, off);
+            da.SetData(Native ? 4 : 3, off);
             return;
         }
         if (mode == TeleopMode.Real && effective is { ConfirmedByUser: false })
         {
             StopSession();
             Message = "Confirm the cell";
-            da.SetData(3, "Waiting for your answer: do the limits of cell " + effective.Name + " describe the real cell?");
-            AskConfirmation(baseCell!);
+            da.SetData(Native ? 4 : 3, "Waiting for your answer: do the limits of cell " + effective.Name + " describe the real cell?");
+            AskConfirmation(baseCell!, effective);
             return;
         }
 
-        string key = $"{mode}|{effective?.ToJson()}";
         if (session is null || key != sessionKey)
         {
             StopSession();
@@ -178,12 +251,12 @@ public sealed class TeleopComponent : GH_Component
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message);
                 StopSession();
                 Message = "Error";
-                da.SetData(3, e.Message);
+                da.SetData(Native ? 4 : 3, e.Message);
                 return;
             }
             sessionKey = key;
             cell = effective;
-            scene = TeleopDisplay.BuildCell(effective, extra, units);
+            scene = TeleopDisplay.BuildCell(effective, [], units);
             bounds = TeleopDisplay.Bounds(effective, extra, units);
         }
         session!.Gripper = gripper?.Gripper;
@@ -191,21 +264,39 @@ public sealed class TeleopComponent : GH_Component
         var st = session.Status;
         if (st is null)
         {
-            Message = ModeName(mode);
-            da.SetData(3, "Starting…");
+            Message = "Connecting";
+            da.SetData(Native ? 4 : 3, session.Arm.StatusText);
             return;
         }
         OutputPose(da, st.Q, cell, units);
-        da.SetData(3, StatusText(st));
+        if (session == null) return;
+        da.SetData(Native ? 4 : 3, StatusText(st));
         Message = ShortStatus(st);
         lastSignature = Signature(st);
-        if (st.Locked.Length > 0) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "LOCKED: " + st.Locked + " (PS unlocks)");
+        if (st.Locked.Length > 0) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "LOCKED: " + st.Locked + "");
         if (!st.PadConnected) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, st.PadText);
     }
 
     void OutputPose(IGH_DataAccess da, double[] q, CellConfig? c, double units)
     {
         double tcpZ = (c?.TcpZMm ?? 187.5) / 1000;
+        if (handle.Binding is { } binding)
+        {
+            try
+            {
+                var (target, tcpPlane) = PoseNative(binding, q, units);
+                da.SetData(0, target);
+                da.SetDataList(1, q.Select(x => new GH_Number(x)));
+                da.SetData(2, tcpPlane);
+            }
+            catch (Exception ex)
+            {
+                StopSession();
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, ex.Message);
+                da.SetData(4, ex.Message);
+            }
+            return;
+        }
         da.SetDataList(0, q.Select(x => new GH_Number(x)));
         var tcp = UR10Kinematics.Forward(q) * Pose.Translation(0, 0, tcpZ);
         da.SetData(1, TeleopDisplay.ToPlane(tcp, units));
@@ -216,6 +307,29 @@ public sealed class TeleopComponent : GH_Component
                 : robots.MakeTool("EGH", new Plane(new Point3d(0, 0, tcpZ * units), Vector3d.XAxis, Vector3d.YAxis));
             da.SetData(2, robots.MakeJointTarget((double[])q.Clone(), tool, null, null));
         }
+    }
+
+    /// <summary>Poses the Robots model (arm and tool meshes) at q for the preview; returns the target and the TCP.</summary>
+    (IGH_Goo Target, Plane Tcp) PoseNative(RobotBinding binding, double[] q, double units)
+    {
+        var target = binding.Joint(q, binding.Tool);
+        var (tcpPlane, meshes) = binding.Api.SolvePose(binding.System, target, !Hidden);
+        double scale = units / 1000;
+        tcpPlane.Origin = (Point3d)((Vector3d)tcpPlane.Origin * scale);
+        foreach (var mesh in meshes)
+            if (scale != 1) mesh.Scale(scale);
+        preview = meshes;
+        var extent = BoundingBox.Empty;
+        foreach (var mesh in meshes) extent.Union(mesh.GetBoundingBox(false));
+        if (extent.IsValid) bounds = extent;
+        return (target, tcpPlane);
+    }
+
+    string SessionKey(TeleopMode mode, CellConfig? config)
+    {
+        // Model and station matter. Opening and closing the same tool must not recreate a session.
+        var b = handle.Binding;
+        return $"{mode}|{b?.Name}|{b?.Base}|{config?.ToJson()}";
     }
 
     static CellConfig? WithObstacles(CellConfig? baseCell, List<(string Name, BoundingBox Box)> extra, double units)
@@ -258,7 +372,7 @@ public sealed class TeleopComponent : GH_Component
         s.PanelToggled += OnPanelToggled;
         session = s;
         PluginLifetime.Register(s);
-        s.Start();
+        s.Start(startProgram: mode == TeleopMode.Real);
         if (!awake)
         {
             KeepAwake.Acquire();
@@ -310,7 +424,7 @@ public sealed class TeleopComponent : GH_Component
         else StatusPanel.CloseFor(this);
     }));
 
-    void AskConfirmation(CellConfig c)
+    void AskConfirmation(CellConfig c, CellConfig effective)
     {
         if (confirmPending) return;
         confirmPending = true;
@@ -333,7 +447,13 @@ public sealed class TeleopComponent : GH_Component
                 {
                     c.ConfirmedByUser = true;
                     c.ConfirmedAtUtc = DateTime.UtcNow.ToString("u", CultureInfo.InvariantCulture);
-                    try { c.Save(); }
+                    try
+                    {
+                        c.Save();
+                        effective.ConfirmedByUser = true;
+                        effective.ConfirmedAtUtc = c.ConfirmedAtUtc;
+                        acceptedRun = SessionKey(TeleopMode.Real, effective);
+                    }
                     catch (Exception e) { MessageBox.Show("Could not save the cell file: " + e.Message, "UR Teleop"); }
                 }
                 else confirmDeclined = true;
@@ -381,7 +501,16 @@ public sealed class TeleopComponent : GH_Component
             lastSolveTicks = Stopwatch.GetTimestamp();
             doc.ScheduleSolution(1, _ => ExpireSolution(false));
         }
-        else if (redraw && !Hidden) RhinoDoc.ActiveDoc?.Views.ActiveView?.Redraw();
+        else if (redraw && !Hidden)
+        {
+            // Robots model: pose it at the live joints, so the arm moves smoothly between solves too.
+            if (Native && handle.Binding is { } b && session?.Status is { } st)
+            {
+                try { PoseNative(b, st.Q, TeleopInputs.UnitsPerMetre); }
+                catch (Exception e) { Debug.WriteLine("UR Teleop preview: " + e.Message); }
+            }
+            RhinoDoc.ActiveDoc?.Views.ActiveView?.Redraw();
+        }
     }
 
     static string Signature(TeleopStatus st)
@@ -416,6 +545,11 @@ public sealed class TeleopComponent : GH_Component
         double units = TeleopInputs.UnitsPerMetre;
         var st = session?.Status;
         double[]? q = st?.Q ?? idleJoints;
+        if (Native)
+        {
+            foreach (var mesh in preview) args.Display.DrawMeshShaded(mesh, NativeMaterial);
+            return;
+        }
         if (showCell && scene is not null) TeleopDisplay.DrawCell(args.Display, scene, st?.LimitHit);
         if (q is null) return;
         foreach (var (m, mat) in TeleopDisplay.Arm(q, units)) args.Display.DrawMeshShaded(m, mat);
@@ -432,6 +566,7 @@ public sealed class TeleopComponent : GH_Component
         if (Hidden || Locked) return;
         var q = session?.Status?.Q ?? idleJoints;
         if (q is null) return;
+        if (Native) return;
         TeleopDisplay.DrawTcp(args.Display, q, (cell?.TcpZMm ?? 187.5) / 1000, TeleopInputs.UnitsPerMetre);
     }
 
@@ -444,14 +579,15 @@ public sealed class TeleopComponent : GH_Component
         _ => "REAL ROBOT",
     };
 
-    static string ShortStatus(TeleopStatus st)
+    internal static string ShortStatus(TeleopStatus st)
     {
-        if (st.Locked.Length > 0) return "LOCKED";
         if (!st.PadConnected) return "No controller";
+        if (st.Locked.Length > 0) return st.LinkState == ArmLinkState.ReadOnly && st.Locked == "the robot program is not running"
+            ? "Connected · Program off" : "Locked · " + st.Locked;
         if (st.WaitingForNeutral) return "Let go of the sticks";
         if (st.WaitingForArm) return "Press L1";
         string m = st.Mode switch { TeleopMode.Sim => "Sim", TeleopMode.Rehearse => "Rehearse", _ => "REAL" };
-        return $"{m} {st.Speed * 1000:F0} mm/s";
+        return $"{m} · " + (st.DeadmanRequired && !st.Deadman ? "Standby" : "Active");
     }
 
     internal string StatusText(TeleopStatus st)
@@ -460,13 +596,14 @@ public sealed class TeleopComponent : GH_Component
         var lines = new List<string>
         {
             $"Mode: {ModeName(st.Mode)}, cell {st.CellName}",
+            ShortStatus(st),
             "Controller: " + (st.PadConnected ? st.PadText + (st.BatteryPercent is int b ? $", battery {b} %" : "") : "NOT CONNECTED: " + st.PadText),
             string.Format(c, "Speed: {0:F0} mm/s, turning {1:F0} deg/s (cap {2:F0} mm/s)", st.Speed * 1000, st.TurnDegS, st.Cap * 1000),
             "Dead-man (L1): " + (!st.DeadmanRequired ? "not needed (simulation)" : st.Deadman ? "held" : "released: the arm does not move"),
-            "Lock: " + (st.Locked.Length > 0 ? $"LOCKED: {st.Locked} (PS unlocks)" : "not locked"),
+            "Lock: " + (st.Locked.Length > 0 ? $"LOCKED: {st.Locked}" : "not locked"),
         };
-        if (st.WaitingForNeutral) lines.Add("Arming: let go of the sticks" + (st.DeadmanRequired ? ", then press L1" : ""));
-        else if (st.WaitingForArm) lines.Add("Arming: press L1 (sticks neutral) to let the robot follow");
+        if (st.Locked.Length == 0 && st.WaitingForNeutral) lines.Add("Arming: let go of the sticks" + (st.DeadmanRequired ? ", then press L1" : ""));
+        else if (st.Locked.Length == 0 && st.WaitingForArm) lines.Add("Arming: press L1 (sticks neutral) to let the robot follow");
         lines.Add("Servo: " + ServoCore.Describe(st.Servo));
         lines.Add("Cell limits: " + (st.LimitHit is null ? "off" : st.LimitHit.Count == 0 ? "clear" : "at: " + string.Join(", ", st.LimitHit)));
         lines.Add($"Robot: {st.LinkText}" + (st.RobotProblem.Length > 0 ? $" ({st.RobotProblem})" : ""));
@@ -500,38 +637,23 @@ public sealed class TeleopComponent : GH_Component
     {
         base.AppendAdditionalComponentMenuItems(menu);
         Menu_AppendItem(menu, "Status panel…", (_, _) => StatusPanel.ShowFor(this));
-        Menu_AppendItem(menu, "Controller test…", (_, _) => ControllerTestWindow.ShowFor(this));
+        Menu_AppendItem(menu, "Controller test (Run off)…", (_, _) => ControllerTestWindow.ShowFor(this), session == null);
         Menu_AppendSeparator(menu);
         var refresh = Menu_AppendItem(menu, "Output refresh");
         foreach (var (label, hz) in new[] { ("10 per second", 10.0), ("2 per second", 2.0), ("Only when the arm stops", 0.0) })
             Menu_AppendItem(refresh.DropDown, label, (_, _) => { refreshHz = hz; }, true, refreshHz == hz);
-        Menu_AppendItem(menu, "Show the cell", (_, _) => { showCell = !showCell; RhinoDoc.ActiveDoc?.Views.Redraw(); }, true, showCell);
+        if (!Native) Menu_AppendItem(menu, "Show the cell", (_, _) => { showCell = !showCell; RhinoDoc.ActiveDoc?.Views.Redraw(); }, true, showCell);
         Menu_AppendSeparator(menu);
-        Menu_AppendItem(menu, "Send the robot program, replacing the running one…", (_, _) => ReplaceProgram(),
-            session?.Arm.IsReal == true);
         Menu_AppendItem(menu, "Open the cells folder", (_, _) => CellComponent.OpenCellsFolder());
         Menu_AppendItem(menu, "Robots: " + RobotsBridge.Status, null, false);
-    }
-
-    void ReplaceProgram()
-    {
-        var s = session;
-        if (s is null || !s.Arm.IsReal) return;
-        if (MessageBox.Show(
-                "Stop the program that runs on the robot now and send the DDU UR10 teleop program instead?\n\n" +
-                "The robot does not move: the new program starts halted. Hold L1 with the sticks released to arm it.",
-                "UR Teleop", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-        Task.Run(() =>
-        {
-            bool ok = s.Arm.TryStartProgram(replaceRunning: true, out string reason);
-            s.Engine.Log(ok ? "info" : "warn", ok ? "robot program sent (halted until armed)" : "could not send the robot program: " + reason);
-        });
     }
 
     // ------------------------------------------------------------------ lifetime
 
     public override void RemovedFromDocument(GH_Document document)
     {
+        runEdge.Reset();
+        acceptedRun = null;
         StopSession();
         StatusPanel.CloseFor(this);
         base.RemovedFromDocument(document);
@@ -539,7 +661,12 @@ public sealed class TeleopComponent : GH_Component
 
     public override void DocumentContextChanged(GH_Document document, GH_DocumentContext context)
     {
-        if (context is GH_DocumentContext.Close or GH_DocumentContext.Unloaded) StopSession();
+        if (context is GH_DocumentContext.Close or GH_DocumentContext.Unloaded)
+        {
+            runEdge.Reset();
+            acceptedRun = null;
+            StopSession();
+        }
         base.DocumentContextChanged(document, context);
     }
 

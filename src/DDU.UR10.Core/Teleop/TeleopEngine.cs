@@ -22,7 +22,7 @@ public sealed class TeleopInput
     public PadState? Pad { get; init; }
     /// <summary>Why the robot may not move now ("" = it may). Real / rehearse only.</summary>
     public string RobotProblem { get; init; } = "";
-    /// <summary>True when the robot problem is only that our program is not running (PS sends it again).</summary>
+    /// <summary>True when the robot problem is only that our program is not running.</summary>
     public bool ProblemIsProgram { get; init; }
     /// <summary>The robot program stopped itself after a command gap (0.1 s) and waits for a re-arm.</summary>
     public bool LinkHalted { get; init; }
@@ -34,7 +34,7 @@ public enum TeleopRequest
 {
     None = 0,
     Rearm = 1,          // the robot program may follow commands again (sticks were neutral and L1 was pressed)
-    StartProgram = 2,   // PS while the program is missing: send it again
+    StartProgram = 2,   // single explicit Run request
     TogglePanel = 4,    // touchpad
     Record = 8,         // R1 (the recorder)
     UndoRecord = 16,    // Square (the recorder)
@@ -73,6 +73,14 @@ public sealed class TeleopEngine
     Dictionary<int, double>? escapeGoal;
     long escapeT0, cooldownUntil;
     bool unlockWhenOk;
+    long startUntil;
+    internal void RequestRun(long now) => startUntil = now + Time.MonoClock.FromSeconds(5);
+    internal void StartFailed(string reason)
+    {
+        unlockWhenOk = false;
+        Locked = "Program start failed. " + reason;
+        Log("warn", Locked);
+    }
     string lockedProblem = "";   // the robot problem that set Locked
     bool lockedIsProgram;        // ... and whether it was only our program missing
     bool needsNeutral = true;    // after (re)connect: sticks must be neutral before anything moves
@@ -209,7 +217,7 @@ public sealed class TeleopEngine
         EndEscape(silent: true);
     }
 
-    /// <summary>Locks the controls (e.g. an error from the link); PS unlocks once the problem is gone.</summary>
+    /// <summary>Locks the controls (e.g. an error from the link); restart the session after clearing the fault.</summary>
     public void Lock(string reason)
     {
         if (Locked.Length == 0)
@@ -229,6 +237,11 @@ public sealed class TeleopEngine
         qd.Clear();
         double dt = Math.Clamp(input.Dt, 1e-4, 0.05);
         var pad = input.Pad;
+        if (startUntil != 0 && (input.T > startUntil || !input.ProblemIsProgram || input.LinkHalted))
+        {
+            startUntil = 0;
+            Log("warn", "Run request expired or robot unavailable. Check status and cycle Run.");
+        }
         if (pad is null)
         {
             if (padFresh != false)
@@ -274,29 +287,23 @@ public sealed class TeleopEngine
         {
             Locked = lockedProblem = problem;
             lockedIsProgram = programProblem;
-            if (!programProblem) unlockWhenOk = false;   // the user resets the robot, then presses PS
-            string how = programProblem
-                ? "press PS to send it (the robot itself is fine)"
-                : "reset the robot on the pendant, then press PS";
-            Log("error", $"STOPPED: {problem}. {char.ToUpperInvariant(how[0])}{how[1..]}.");
+            if (!programProblem) unlockWhenOk = false;
+            if (startUntil == 0 && !unlockWhenOk)
+                Log("error", $"Stopped. {problem}. Resolve the issue and cycle Run.");
         }
-        if (Locked.Length > 0 && Edge(PadButton.PS))
+        if (startUntil != 0 && Mode == TeleopMode.Real && programProblem)
         {
-            if (problem.Length == 0)
+            startUntil = 0;
+            if (Deadman || !pad.SticksNeutral || pad.DpadX != 0 || pad.DpadY != 0 || Held(PadButton.Triangle))
+                StartFailed("Release L1 and center the sticks before cycling Run.");
+            else
             {
-                Log("info", "unlocked");
-                Locked = "";
-                RequireArming("unlocked");
-            }
-            else if (input.ProblemIsProgram && Mode == TeleopMode.Real)
-            {
-                Log("info", "PS: sending the robot program again; unlocking when it runs");
-                requests |= TeleopRequest.StartProgram;
                 unlockWhenOk = true;
+                Log("info", "Run requested. Checking controller before starting the halted program.");
+                requests |= TeleopRequest.StartProgram;
             }
-            else Log("warn", $"still locked: {problem}");
         }
-        if (Locked.Length > 0 && unlockWhenOk && problem.Length == 0)
+        if (Locked.Length > 0 && unlockWhenOk && problem.Length == 0 && input.LinkHalted)
         {
             Log("info", "the robot is ready again: unlocked");
             Locked = "";
@@ -415,6 +422,11 @@ public sealed class TeleopEngine
         if (g is null)
         {
             Log("info", "no gripper: the gripper buttons do nothing");
+            return;
+        }
+        if (Mode != TeleopMode.Real && g is EghGripper)
+        {
+            Log("warn", "Hardware gripper disabled in simulation.");
             return;
         }
         if (g.TryStart(action, out string reason)) Log("info", $"gripper: {word}");
@@ -616,7 +628,7 @@ public sealed class TeleopEngine
             "controller: " + (PadConnected ? "connected" : "not connected"),
             string.Format(c, "speed: {0:F0} mm/s, turning {1:F0} deg/s (cap {2:F0} mm/s)", Speed * 1000, Rot * 180 / Math.PI, Cap * 1000),
             "dead-man (L1): " + (!NeedDeadman ? "not needed (simulation)" : Deadman ? "held" : "released: the arm does not move"),
-            "lock: " + (Locked.Length > 0 ? $"LOCKED: {Locked} (PS unlocks)" : "not locked"),
+            "lock: " + (Locked.Length > 0 ? $"LOCKED: {Locked}" : "not locked"),
             "servo: " + ServoCore.Describe(ServoStatus),
             "cell limits: " + (Limits is null ? "off" : limitHit.Count == 0 ? "clear" : "at: " + string.Join(", ", limitHit)),
         };

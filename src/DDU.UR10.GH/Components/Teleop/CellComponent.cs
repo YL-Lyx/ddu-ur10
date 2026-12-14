@@ -21,12 +21,12 @@ public sealed class CellComponent : GH_Component
         : base("UR Cell", "Cell",
             "Reads a robot cell file for UR Teleop: robot address, limits, home pose, surroundings, gripper. " +
             "Files are in %APPDATA%\\DDU_UR10\\cells (right-click: open the folder, edit the file).",
-            DDU_UR10Info.Tab, "Teleop")
+            DDU_UR10Info.Tab, "Teleoperation")
     {
     }
 
     public override Guid ComponentGuid => Id;
-    public override GH_Exposure Exposure => GH_Exposure.secondary;
+    public override GH_Exposure Exposure => GH_Exposure.hidden;
     protected override Bitmap Icon => TeleopIcons.Cell;
 
     protected override void RegisterInputParams(GH_InputParamManager p)

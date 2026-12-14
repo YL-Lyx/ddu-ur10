@@ -25,10 +25,20 @@ public sealed class RobotsBridge
     readonly Func<double[], object?, object?, object?, IGH_Goo> makeJointTarget;
     readonly Func<Plane, object?, object?, object?, bool, IGH_Goo> makeCartesianTarget;
 
-    RobotsBridge(string version, Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo> makeTool,
+    internal readonly Func<object?, string> RobotInfo;
+    internal readonly Func<object, Plane> BaseOf;
+    internal readonly Func<object?, (string Name, Plane Tcp)> ToolInfo;
+    internal readonly Func<object, IGH_Goo, bool, (Plane Tcp, Mesh[] Meshes)> SolvePose;
+
+    RobotsBridge(Type adapter, string version, Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo> makeTool,
         Func<double[], object?, object?, object?, IGH_Goo> makeJointTarget,
         Func<Plane, object?, object?, object?, bool, IGH_Goo> makeCartesianTarget)
     {
+        T Bind<T>(string method) where T : Delegate => (T)Delegate.CreateDelegate(typeof(T), adapter, method);
+        RobotInfo = Bind<Func<object?, string>>("RobotInfo");
+        BaseOf = Bind<Func<object, Plane>>("BaseOf");
+        ToolInfo = Bind<Func<object?, (string, Plane)>>("ToolInfo");
+        SolvePose = Bind<Func<object, IGH_Goo, bool, (Plane, Mesh[])>>("SolvePose");
         RobotsVersion = version;
         this.makeTool = makeTool;
         this.makeJointTarget = makeJointTarget;
@@ -50,7 +60,7 @@ public sealed class RobotsBridge
         {
             lock (Gate)
             {
-                if (!resolved)
+                if (!resolved || (current is null && AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "Robots")))
                 {
                     resolved = true;
                     current = TryLoad(out status);
@@ -117,7 +127,7 @@ public sealed class RobotsBridge
                 typeof(Func<Plane, object?, object?, object?, bool, IGH_Goo>), type, "MakeCartesianTarget");
 
             message = $"Robots {version.ToString(3)}";
-            return new RobotsBridge(version.ToString(3), makeTool, makeJoint, makeCartesian);
+            return new RobotsBridge(type, version.ToString(3), makeTool, makeJoint, makeCartesian);
         }
         catch (Exception e)
         {

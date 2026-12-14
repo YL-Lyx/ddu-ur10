@@ -3,7 +3,7 @@ using DDU.UR10.Core.Teleop;
 namespace DDU.UR10.Probe;
 
 /// <summary>
-/// What UR Teleop's real mode sees before PS is pressed: the <see cref="UrArmLink"/> reads the robot (RTDE outputs
+/// What UR Teleop's real mode sees before program startup: the <see cref="UrArmLink"/> reads the robot (RTDE outputs
 /// only) and runs the read-only preflight (dashboard queries, an input SETUP without START). No command source is set
 /// and no program is sent, so nothing is ever written to the robot.
 /// </summary>

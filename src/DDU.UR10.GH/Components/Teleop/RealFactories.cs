@@ -3,7 +3,7 @@ using DDU.UR10.Core.Teleop;
 
 namespace DDU.UR10.GH.Components.Teleop;
 
-/// <summary>Makes the real robot link: RTDE state (30004) now; our program over 30002 only when PS asks for it.</summary>
+/// <summary>Makes the real robot link: RTDE state (30004) now; our program over 30002 only on a fresh Run.</summary>
 internal static class RealArmFactory
 {
     public static IArmLink Create(CellConfig cell)
