@@ -5,11 +5,12 @@ using DDU.UR10.Core.Time;
 namespace DDU.UR10.Vision;
 
 /// <summary>
-/// A camera frame plus the robot state when it was taken: the "DDU Camera Frame" that Grasshopper passes on.
+/// A camera frame plus the robot state when it was taken: the "Image" data type that Grasshopper passes on
+/// (as ROS sensor_msgs/Image, with the capture time and the camera pose carried along because Grasshopper has no tf).
 /// Poses are in the robot base frame (= Rhino world) in metres. The camera pose uses the optical convention:
 /// Z = line of sight, X = image right, Y = image down (OpenCV, ROS REP 103 "_optical" frames).
 /// </summary>
-public sealed class PosedFrame
+public sealed class CameraImage
 {
     /// <summary>Half-width of the stillness window, seconds. The window is [Captured - 2w, Captured]: it lies in the
     /// past because the phone camera's own delay (not measured) only makes the real capture earlier.</summary>
@@ -26,7 +27,7 @@ public sealed class PosedFrame
     /// <summary>True when <see cref="Flange"/> is the controller's calibrated flange pose, false for nominal kinematics.</summary>
     public bool CalibratedFlange { get; init; }
 
-    /// <summary>Camera pose at the capture time (flange pose times mount), or null without a mount or flange pose.</summary>
+    /// <summary>Camera pose at the capture time (flange pose times hand-eye), or null without a hand-eye or flange pose.</summary>
     public Pose? Camera { get; init; }
 
     /// <summary>True when no joint moved faster than 0.002 rad/s around the capture time; null when unknown
@@ -34,11 +35,11 @@ public sealed class PosedFrame
     public bool? Still { get; init; }
 
     /// <summary>Looks the frame's capture time up in <paramref name="history"/>.</summary>
-    /// <param name="mount">Camera pose in the flange frame, metres, optical axes; null if not known.</param>
-    public static PosedFrame Locate(CameraFrame frame, IJointHistory? history, Pose? mount)
+    /// <param name="handEye">Hand-eye calibration: camera pose in the flange frame, metres, optical axes; null if not known.</param>
+    public static CameraImage Locate(CameraFrame frame, IJointHistory? history, Pose? handEye)
     {
         ArgumentNullException.ThrowIfNull(frame);
-        if (history is null) return new PosedFrame { Frame = frame };
+        if (history is null) return new CameraImage { Frame = frame };
 
         long t = frame.Captured;
         double[]? joints = history.TryGetJoints(t, out var q) ? q : null;
@@ -56,13 +57,13 @@ public sealed class PosedFrame
         if (first != 0 && first <= t - 2 * w && last >= t)
             still = history.IsStill(t - w, StillWindowSeconds);
 
-        return new PosedFrame
+        return new CameraImage
         {
             Frame = frame,
             Joints = joints,
             Flange = flange,
             CalibratedFlange = calibrated,
-            Camera = flange is Pose fl && mount is Pose m ? fl * m : null,
+            Camera = flange is Pose fl && handEye is Pose m ? fl * m : null,
             Still = still,
         };
     }

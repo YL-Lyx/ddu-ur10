@@ -9,29 +9,30 @@ using Rhino.Geometry;
 
 namespace DDU.UR10.GH.Components.Vision;
 
-/// <summary>Grasshopper wrapper for <see cref="PosedFrame"/>: the "DDU Camera Frame" data type.</summary>
-public sealed class GH_CameraFrame : GH_Goo<PosedFrame>
+/// <summary>Grasshopper wrapper for <see cref="CameraImage"/>: the "Image" data type (as ROS sensor_msgs/Image, plus
+/// the capture time and the camera pose).</summary>
+public sealed class GH_CameraImage : GH_Goo<CameraImage>
 {
-    public GH_CameraFrame() { }
+    public GH_CameraImage() { }
 
-    public GH_CameraFrame(PosedFrame frame) : base(frame) { }
+    public GH_CameraImage(CameraImage image) : base(image) { }
 
     public override bool IsValid => Value is not null;
 
-    public override string TypeName => "DDU Camera Frame";
+    public override string TypeName => "Image";
 
     public override string TypeDescription =>
-        "One phone camera picture with its capture time; with a robot session also the joint angles, the camera pose " +
+        "One camera picture with its capture time; with a robot session also the joint angles, the camera pose " +
         "and whether the arm stood still.";
 
-    public override IGH_Goo Duplicate() => new GH_CameraFrame(Value);
+    public override IGH_Goo Duplicate() => new GH_CameraImage(Value);
 
     public override string ToString()
     {
-        if (Value is null) return "Null DDU Camera Frame";
+        if (Value is null) return "Null Image";
         var f = Value.Frame;
         string time = MonoClock.ToUtc(f.Captured).ToLocalTime().ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
-        string text = string.Create(CultureInfo.InvariantCulture, $"DDU Camera Frame #{f.Seq} {f.Width}x{f.Height}{(f.IsHi ? " snapshot" : "")} at {time}");
+        string text = string.Create(CultureInfo.InvariantCulture, $"Image #{f.Seq} {f.Width}x{f.Height}{(f.IsHi ? " snapshot" : "")} at {time}");
         if (Value.Joints is not null) text += Value.Still switch { true => ", arm still", false => ", arm moving", null => "" };
         return text;
     }
@@ -46,15 +47,15 @@ public sealed class GH_CameraHub : GH_Goo<CameraHub>
 
     public override bool IsValid => Value is not null;
 
-    public override string TypeName => "DDU Camera";
+    public override string TypeName => "Camera";
 
-    public override string TypeDescription => "Live phone camera: latest picture, next picture, snapshot.";
+    public override string TypeDescription => "Live camera: latest picture, next picture, snapshot.";
 
     public override IGH_Goo Duplicate() => new GH_CameraHub(Value);
 
-    public override string ToString() => Value is null ? "Null DDU Camera"
-        : Value.IsLive ? string.Create(CultureInfo.InvariantCulture, $"DDU Camera (live, {Value.Fps:0} fps)")
-        : $"DDU Camera ({Value.Stage})";
+    public override string ToString() => Value is null ? "Null Camera"
+        : Value.IsLive ? string.Create(CultureInfo.InvariantCulture, $"Phone Camera (live, {Value.Fps:0} fps)")
+        : $"Phone Camera ({Value.Stage})";
 }
 
 /// <summary>Conversions between Core poses (metres) and Rhino planes (document units).</summary>

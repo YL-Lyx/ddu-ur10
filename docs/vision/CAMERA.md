@@ -1,11 +1,15 @@
-# DDU Camera: phone camera component design (v0.4, 2026-12-14)
+# Phone Camera: phone camera component design (v0.5, 2026-12-14)
 
+v0.5: renamed after the naming rules in `COMPONENTS.md`: the component DDU Camera is now **Phone Camera** in the
+**Camera** panel; the data type DDU Camera Frame is now **Image** (as ROS `sensor_msgs/Image`); the output Frame is now
+Image and the old Image output is now Bitmap; the input Mount is now **Hand-Eye**; Intrinsics is now **Camera Info**.
+In code: `PhoneCameraComponent`, `CameraImage`, `GH_CameraImage`. The component GUID is unchanged.
 v0.4: moved into the repo; stages C0 and C1 built (section 9 says what exists). Changes found while building: own QR
 encoder instead of QRCoder, data folders confirmed, firewall rule limited to private addresses instead of the local
 subnet, Intrinsics input deferred to the Calibrate component.
 
 **What it is:** a Grasshopper component in the DDU UR10 plugin. Drop it on the canvas and it shows a QR code; scan it with a
-phone, tap "Open camera", and the live picture arrives in Rhino. Every frame carries when it was taken and where the camera
+phone, tap "Open camera", and the live picture arrives in Rhino. Every Image carries when it was taken and where the camera
 was and where it looked, so recognition, localisation, grasping and Robots programming downstream all take their data from here.
 
 It is the C# version of today's `phone_vision` (Python hub + phone web page). It runs inside the Rhino process, so users
@@ -58,7 +62,7 @@ all in English, because the plugin is published on Yak and used by DDU students 
 - try/catch around every background thread loop: an unhandled exception there kills Rhino.
 - Everything shuts down when the component is removed, the document closes or Rhino closes, through
   `PluginLifetime.Register(IDisposable)` in the GH project.
-- One owner per resource: copy, paste or undo of a DDU Camera must not open a second listener on 8443 (like teleop's
+- One owner per resource: copy, paste or undo of a Phone Camera must not open a second listener on 8443 (like teleop's
   one connection per robot).
 
 ---
@@ -68,7 +72,7 @@ all in English, because the plugin is published on Yak and used by DDU students 
 Requirement: the PC and the phone are on the same network (campus eduroam, lab Wi-Fi, or a phone hotspot).
 
 ```
-Drop DDU Camera --> QR code on the component --> scan with the phone camera --> first time: accept the certificate warning
+Drop Phone Camera --> QR code on the component --> scan with the phone camera --> first time: accept the certificate warning
       --> paired automatically --> tap "Open camera" --> live thumbnail on the component, outputs start updating
 ```
 
@@ -155,31 +159,31 @@ PC side moves from Python to C#. So one phone page works with both hubs, and the
 ## 3. Component design
 
 ```
-            +------------------------------+
-  Run ------+                              +-- Frame     DDU Camera Frame (one frame with pose and time)
-  Session --+        DDU Camera            +-- Image     Bitmap (for other plugins)
-  Mount ----+   [QR code / live thumbnail] +-- Pose      Plane (camera position and direction in Rhino world)
-  Intrinsics+   iPhone . 15 fps . 80 ms    +-- Camera    live stream handle (for continuously running components)
-  Rate -----+                              +-- Status    text
-  Snapshot -+                              |
-            +------------------------------+
+              +------------------------------+
+  Run --------+                              +-- Image     Image (one picture with pose and time)
+  Session ----+         Phone Camera         +-- Bitmap    Bitmap (for other plugins)
+  Hand-Eye ---+  [QR code / live thumbnail]  +-- Pose      Plane (camera position and direction in Rhino world)
+  Camera Info +   iPhone . 15 fps . 80 ms    +-- Camera    live stream handle (for continuously running components)
+  Rate -------+                              +-- Status    text
+  Snapshot ---+                              |
+              +------------------------------+
 ```
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | Run | Boolean | true | Starts and stops the hub. It starts when the component is dropped, so "drop it and scan" works |
-| Session | Session of the teleop component | not connected | Connected = the camera is on the arm (eye-in-hand); each frame uses the joint angles at the moment it was taken |
-| Mount | Plane | not connected | Camera pose in the **flange frame** (phone on the gripper, as in the project today). Comes from the Calibrate component; Ginger's value can be converted from what `solve_views.py` already solved (4.1). Without Session or Mount, Pose is empty and only the picture is output |
-| Intrinsics | Camera intrinsics (from the later Calibrate component) | not connected | Without intrinsics only pixels are given, no rays |
+| Session | Session of the teleop component | not connected | Connected = the camera is on the arm (eye-in-hand); each Image uses the joint angles at the moment it was taken |
+| Hand-Eye | Plane | not connected | Hand-eye calibration (eye-in-hand): the camera pose in the **flange frame** (phone on the gripper, as in the project today). Comes from Calibrate Camera; Ginger's value can be converted from what `solve_views.py` already solved (4.1). Without Session or Hand-Eye, Pose is empty and only the picture is output |
+| Camera Info | CameraInfo (from Calibrate Camera) | not connected | Not built yet. Without it only pixels are given, no rays |
 | Rate | Number (Hz) | 2 | How often per second the Grasshopper outputs refresh. 0 = only when Snapshot is pressed |
 | Snapshot | Button | | Asks the phone for a fresh high-resolution frame (1600 px), like today's `fresh()` that Claude uses to look |
 
 | Output | Type | Meaning |
 |---|---|---|
-| Frame | DDU Camera Frame | Section 4 |
-| Image | System.Drawing.Bitmap | The type Rhino and many Grasshopper plugins accept |
-| Pose | Plane | Camera optical centre and direction when the frame was taken; empty without Mount |
-| Camera | DDU Camera | Continuously running components (tracking, detection) use it to take frames on a background thread at their own rate, outside Grasshopper solutions |
+| Image | Image | Section 4. Connect it to the vision components |
+| Bitmap | System.Drawing.Bitmap | The type Rhino and many Grasshopper plugins accept |
+| Pose | Plane | Camera optical centre and direction when the picture was taken; empty without Hand-Eye |
+| Camera | Camera | Continuously running components (tracking, detection) use it to take pictures on a background thread at their own rate, outside Grasshopper solutions |
 | Status | Text | Phone model, frame rate, resolution, latency, address; when not connected, the hint from the table in section 1 |
 
 **Look of the component:** while not connected it draws the QR code and the PIN; once connected it shows a live
@@ -199,14 +203,17 @@ thumbnail with one status line below.
 - Outputs refresh at Rate, 2 per second by default. Otherwise 15 solutions per second would slow Rhino down as soon as a
   Robots simulation component sits downstream.
 
-**One hub per Rhino:** several DDU Camera components in a file share one hub. Like today, the first version takes frames
+**One hub per Rhino:** several Phone Camera components in a file share one hub. Like today, the first version takes frames
 from one phone at a time. The data already carries a camera id, so several phones can be added later.
 
 ---
 
-## 4. Data type: DDU Camera Frame
+## 4. Data type: Image
 
-**Design rule: a frame describes itself, so every later vision task needs nothing else.** That is: the picture, when it
+Named after ROS `sensor_msgs/Image`. Unlike it, it also carries the capture time, the camera pose and the arm's
+state, because Grasshopper has no tf tree to look them up in. In code: `CameraImage`, wrapped as `GH_CameraImage`.
+
+**Design rule: an Image describes itself, so every later vision task needs nothing else.** That is: the picture, when it
 was taken, where the camera was and where it looked, how pixels map to 3D rays, and the state of the arm at that moment.
 
 | Field | Type | Meaning |
@@ -219,7 +226,7 @@ was taken, where the camera was and where it looked, how pixels map to 3D rays, 
 | Arrived | long (`MonoClock` ticks) | `MonoClock.Now` when the JPEG was fully received. Both times have UTC properties for display only |
 | Sharpness | Double | Same as today's `sharp`, to pick frames that are not blurred |
 | Hi | Boolean | Whether it is a high-resolution Snapshot frame |
-| Intrinsics | f, cx, cy, k1 (the camera model of `solve_views.py`), scaled to this frame's size | May be empty |
+| Camera Info | f, cx, cy, k1 (the camera model of `solve_views.py`), scaled to this picture's size | May be empty; not built yet |
 | Pose | Plane | Camera optical centre and direction, Rhino world, mm; may be empty |
 | Joints | 6 angles (radians) | Joint angles at capture time; may be empty |
 | Still | Boolean | Whether the arm stood still around the capture time |
@@ -237,7 +244,7 @@ was taken, where the camera was and where it looked, how pixels map to 3D rays, 
   one focal length f, principal point cx, cy, one radial distortion k1, with the same Z forward, X right, Y down axes.
   The plugin uses the same model, so Ginger's existing calibration carries over.
 - **Different reference point:** the existing calibration stores the camera pose in the **tool frame** (origin at the
-  fingertip TCP, 187.5 mm along the flange z axis). In the plugin, Mount is stored in the **flange frame**, so changing
+  fingertip TCP, 187.5 mm along the flange z axis). In the plugin, Hand-Eye is stored in the **flange frame**, so changing
   the tool or the TCP does not require a new calibration. It is converted once.
 - **Intrinsics follow the picture size:** the phone scales its frames between 480 and 960 px depending on the network,
   Snapshot frames are 1600 px, and Ginger was calibrated on 540 x 960 frames. Intrinsics are therefore stored for one
@@ -247,9 +254,9 @@ was taken, where the camera was and where it looked, how pixels map to 3D rays, 
 ### 4.2 How it connects to the Robots data flow
 
 ```
-DDU Camera --Frame--> (later) Locate / Detect --> object Plane (world) --> Robots Create Target --> Create Program
+Phone Camera --Image--> (later) Detect Objects / Locate Objects --> object Plane (world) --> Robots Create Target --> Create Program
      |
-     +-- Mount can also become a Robots Tool (TCP = camera optical centre) --> Robots targets with it = "put the camera here, looking this way"
+     +-- Hand-Eye can also become a Robots Tool with Create Camera Tool (TCP = camera optical centre) --> Robots targets with it = "put the camera here, looking this way"
 ```
 
 - Robots has no camera or image type, so vision results end up as things Robots knows: **Plane** (for Create Target),
@@ -338,11 +345,11 @@ setting.
 |---|---|
 | `DDU.UR10.Core.Time.MonoClock`: `Now` (long Stopwatch ticks), `ToUtc(long)`, `FromUtc(DateTime)` | Frame times on the same clock as robot states |
 | `IJointHistory` in Core: `TryGetJoints(long t, out double[] q)` (6 rad, interpolated; false outside the 60 s buffer or across a gap > 20 ms), `TryGetFlangePose(long t, out Pose p, out bool calibrated)`, `IsStill(long t, double windowSec = 0.2, double maxJointSpeed = 0.002)`, `Range`. Fed by RTDE at 125 Hz, or by the simulation | `Joints`, `Pose` and `Still` of each frame |
-| `UR10Kinematics.Forward(q)` in Core: nominal UR10 CB3 DH, base = pendant Base = Rhino world, flange = UR `tool0`; GH helper `PoseToPlane(Pose, docUnits)` | Pose = flange Plane x Mount when no calibrated pose is available |
+| `UR10Kinematics.Forward(q)` in Core: nominal UR10 CB3 DH, base = pendant Base = Rhino world, flange = UR `tool0`; GH helper `PoseToPlane(Pose, docUnits)` | Pose = flange Plane x Hand-Eye when no calibrated pose is available |
 | `IRobotsBridge` in the GH project: `RobotsBridge.Current` (null without Robots 2.x), `MakeTool(name, tcpInFlangeFrame, mesh, massKg, centroid)` | Camera as a Robots Tool. Vision components always output the plain Plane and Mesh, the Tool only when `Current` is not null |
 | `PluginLifetime.Register(IDisposable)` in the GH project | The hub stops with the component, the document and Rhino |
 | "Notes for IT" in `../DESIGN.md` section 8 (changed by teleop): teleop outbound only, to 192.168.1.x; camera **inbound TCP 8443** (fallback 8444-8450) into Rhino.exe from private addresses; local API 127.0.0.1:8791 loopback only, off by default | Firewalls on university PCs |
-| Grasshopper tab "DDU UR10", subcategory "Vision" (teleop uses "Teleop") | Packaging |
+| Grasshopper tab "DDU UR10" for the whole plugin (Yuxi confirmed this on 2026-12-14); Phone Camera is in the "Camera" panel (teleop uses "Teleop"; the other vision panels are planned in `COMPONENTS.md`) | Packaging |
 
 Vision code lives in `src/DDU.UR10.Vision` and `src/DDU.UR10.GH/Components/Vision/`; it does not change teleop files.
 
@@ -350,20 +357,20 @@ Vision code lives in `src/DDU.UR10.Vision` and `src/DDU.UR10.GH/Components/Visio
 
 ## 7. Vision features the project already has, and where they go in the plugin
 
-All of these were built and tested on Ginger in the last days, all with the phone on the gripper. The Camera Frame has
+All of these were built and tested on Ginger in the last days, all with the phone on the gripper. The Image has
 to feed each of them:
 
-| Script today | What it does | Plugin component | What it needs from the Frame |
+| Script today | What it does | Plugin component (names from `COMPONENTS.md`) | What it needs from the Image |
 |---|---|---|---|
-| `phone_vision/` (hub + phone page) | Wireless phone connection, pairing, live picture | **DDU Camera (this file)** | |
-| `track.py` + `me.py` | Faces, recognising one enrolled person (embeddings stored on this PC only), hands, gestures | Track | Camera handle (takes frames in the background at its own rate) |
-| `look_for_face.py`, `hello.py` | Turn the gripper to find and follow a person, wave hello | Track output + teleop motion interface | Track results |
-| `hand_gripper.py` | Open palm = open, fist = close | Track output into EGH Gripper | Track results |
-| `objects.py` | Finds wooden blocks by colour (centre, angle), plus everyday objects with EfficientDet | Detect | Jpeg |
-| `look_around.py` + `solve_views.py` | **Camera self-calibration without a calibration board**: the arm takes 13 pictures at known poses, and the camera pose on the tool, focal length and distortion are solved together (Ginger: f about 685 px, statistical position error below 0.5 mm) | Calibrate | Jpeg, Joints, Still |
-| `heights.py` | Table and block heights from several pictures (table at about -235.5 mm) | Calibrate / Locate | Intrinsics, Pose |
-| `over_block.py` | Small test moves, watching how the block moves in the picture, then moves the gripper over the block | Locate + teleop motion interface | Pose, Still, Snapshot |
-| `find_block.py` + `block_arm.py` | From the viewing pose, compares the block with the reference picture taken when teaching: how far it moved and turned; the taught grasp is moved and turned the same way | Detect (reference comparison) + Robots Target | Jpeg, Intrinsics, Pose |
+| `phone_vision/` (hub + phone page) | Wireless phone connection, pairing, live picture | **Phone Camera (this file)** | |
+| `track.py` + `me.py` | Faces, recognising one enrolled person (embeddings stored on this PC only), hands, gestures | Estimate Human Pose (face recognition not planned yet) | Camera handle (takes frames in the background at its own rate) |
+| `look_for_face.py`, `hello.py` | Turn the gripper to find and follow a person, wave hello | Estimate Human Pose + teleop motion interface | Its keypoints |
+| `hand_gripper.py` | Open palm = open, fist = close | Estimate Human Pose (Gesture) into EGH Gripper | Gesture |
+| `objects.py` | Finds wooden blocks by colour (centre, angle), plus everyday objects with EfficientDet | Detect Objects | Jpeg |
+| `look_around.py` + `solve_views.py` | **Camera self-calibration without a calibration board**: the arm takes 13 pictures at known poses, and the camera pose on the tool, focal length and distortion are solved together (Ginger: f about 685 px, statistical position error below 0.5 mm) | Create Calibration Poses + Calibrate Camera | Jpeg, Joints, Still |
+| `heights.py` | Table and block heights from several pictures (table at about -235.5 mm) | Reconstruct Scene / Locate Objects | Camera Info, Pose |
+| `over_block.py` | Small test moves, watching how the block moves in the picture, then moves the gripper over the block | Locate Objects + teleop motion interface | Pose, Still, Snapshot |
+| `find_block.py` + `block_arm.py` | From the viewing pose, compares the block with the reference picture taken when teaching: how far it moved and turned; the taught grasp is moved and turned the same way | Match Features (reference comparison) + Plan Grasp | Jpeg, Camera Info, Pose |
 
 What this table requires from the Camera component:
 - **Snapshot** (a fresh sharp frame) and **Still**: `over_block`, `find_block` and the self-calibration all depend on
@@ -377,8 +384,9 @@ Today these use Python with OpenCV and MediaPipe. In the plugin:
 - models (faces, hands, objects) run with ONNX Runtime.
 
 The details belong to the design of those components. ONNX Runtime and OpenCvSharp ship native DLLs, so (agreed with
-the teleop session) those components go into a separate, optional package later; the main package stays free of
-third-party DLLs. Models ship inside that package and are never downloaded at runtime.
+the teleop session) those components go into separate, optional packages later; the main package stays free of
+third-party DLLs. Models ship inside those packages and are never downloaded at runtime (Yuxi confirmed this on
+2026-12-14; the package split is in `COMPONENTS.md` section 3).
 
 ---
 
@@ -397,7 +405,7 @@ third-party DLLs. Models ship inside that package and are never downloaded at ru
 | Stage | Content | What you can try |
 |---|---|---|
 | C0 | C# hub (HTTPS, certificate, pairing, `/frame`) running outside Rhino; protocol comparison tests | The phone connects to the C# hub, `look.py` sees frames |
-| C1 | DDU Camera component: QR code, thumbnail, Frame / Image / Status outputs, automatic diagnosis, firewall check | Drop the component in Rhino, scan, see the picture |
+| C1 | Phone Camera component: QR code, thumbnail, Image / Bitmap / Status outputs, automatic diagnosis, firewall check | Drop the component in Rhino, scan, see the picture |
 | C2 | Preview window (WebView2 + WebRTC), local API, camera frustum and picture in the viewport | Low-latency preview; Python tools take frames from Rhino |
 | C3 | Teleop Session: Pose, Joints, Still; camera as a Robots Tool | The camera in Rhino moves with the real arm |
 
@@ -408,13 +416,13 @@ C0 to C2 do not touch the robot. C3 only reads the robot state and does not move
   phone and preview pages embedded in the assembly. Tests: `tests/DDU.UR10.Vision.Tests` (unit tests) and
   `tests/DDU.UR10.Vision.Tests/conformance/` (protocol comparison with the Python hub, QR comparison, fake phone).
   `dotnet run --project tests/DDU.UR10.Vision.Tests -- hub --local-api` runs the hub without Rhino.
-- C1 built, not yet tried in Rhino: `Components/Vision/CameraComponent` with the face (QR code and PIN, then live
-  thumbnail), Frame / Image / Pose / Camera / Status, Rate, Snapshot, pairing window (double-click the face), firewall
+- C1 built and tried in Rhino (the phone paired and streamed on 2026-12-14): `Components/Vision/PhoneCameraComponent`
+  with the face (QR code and PIN, then live thumbnail), Image / Bitmap / Pose / Camera / Status, Rate, Snapshot, pairing window (double-click the face), firewall
   check and "Allow phone connections", local API toggle, "Open live preview in the browser" (instead of the WebView2
   window for now), log in `%LOCALAPPDATA%\DDU_UR10\logs\camera.log`.
-- C3 partly built: `PosedFrame.Locate` and the Session and Mount inputs (Session accepts an `IJointHistory`, a goo
+- C3 partly built: `CameraImage.Locate` and the Session and Hand-Eye inputs (Session accepts an `IJointHistory`, a goo
   wrapping one, or an object with a public `IJointHistory` property). Needs the teleop Session output to try in Rhino.
-- Inputs differ from section 3 in one point: **Intrinsics** is left out until the Calibrate component defines its type.
+- Inputs differ from section 3 in one point: **Camera Info** is left out until Calibrate Camera is built.
 
 ---
 
