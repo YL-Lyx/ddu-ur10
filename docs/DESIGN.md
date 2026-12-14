@@ -108,7 +108,8 @@ The GH tab is called **DDU UR10**. The Yak package is **DDU-UR10**, because pack
 | Width, Status | opening in mm, state |
 | Tool / Open / Close | with Robots: Robots Tool (TCP 187.5 mm) and gripper commands |
 
-- The gripper is not part of UR's safety system. Its stop relies only on the plugin and the TURCK watchdog; the docs say so.
+- The gripper is not part of UR's safety system. Its stop relies only on the plugin (Ginger's TURCK keeps its outputs,
+  see 5.5); the docs say so.
 - Users without an EGH leave this component out. ① works as usual.
 
 ### ③ Teleop Recorder
@@ -206,6 +207,12 @@ none of these, and the values are only valid for Ginger.
 
 ## 5. Real robot connection
 
+**Measured on Ginger, read-only (2026-12-14, `tools/DDU.UR10.Probe`):** controller 3.15.8, RTDE protocol 2, 125.0 Hz,
+worst gap 9.1 ms over 5 s; all nine output variables available. The pendant TCP seen through our nominal FK is
+(3.8, −0.4, 185.2) mm against 187.5 mm on the pendant: frames and joint order are right, and the ~4 mm is Ginger's
+calibration. Nominal FK is therefore good to a few mm for display; anything that needs better uses the controller's
+`actual_TCP_pose` or the calibration.
+
 ### 5.1 Checks before every connection
 
 | Check | How | On failure |
@@ -260,6 +267,12 @@ Sending a program to 30002 replaces the running one.
 - C# port of egh_driver.py: four-step handshake, 0.12 s refresh, takeover and "another master" detection.
 - Still open: how a Robots program opens and closes the gripper. Either a Robots Custom URScript command lets the
   controller write the TURCK itself, or the plugin executes the program. To be verified on the real gripper in stage 4.
+- **Measured on Ginger's TURCK (read-only, 2026-12-14):** output watchdog 0x1120 = **0 ms** (outputs are kept),
+  connection mode 0x1130 = 0 (any Modbus client may write), connection timeout 0 s, map version 2. This settles the
+  open question in teleop_spec.md 5.3: the 500 ms FastStop the ROS driver relies on does not happen on this module.
+  When the writer stops or crashes, the last command stays. So the plugin writes STOP itself on every exit path and
+  never relies on the TURCK; the "another master" check stays, because anyone can write. Changing 0x1120 is a cell
+  setting for Yuxi, not something the plugin does.
 
 ---
 
@@ -288,6 +301,10 @@ admin rights.
 - **One pad bound per session.** If the same pad is on both USB and Bluetooth, USB wins. The plugin never switches to
   another pad automatically.
 - **No sleep while connected:** Windows sleep is blocked, because pad input does not count as user activity.
+- **Measured on Yuxi's DualSense over USB (2026-12-14):** `InputReportByteLength` 64; 250 reports/s, also while nothing
+  is touched (continuous stream); the sensor timestamp (bytes 28–31) changed on every one of 1000 reports; worst gap
+  4.4 ms. So "the timestamp advances" is a valid freshness test over USB. Bluetooth (simple and full) is still to be
+  measured.
 
 **Problems on other PCs:**
 

@@ -19,7 +19,7 @@ Yak package `DDU-UR10`, Grasshopper tab "DDU UR10". Design: [docs/DESIGN.md](doc
 | `src/DDU.UR10.GH` | the plugin, `DDU_UR10.gha`; `Components/Teleop/`, `Components/Vision/` | teleop; `Components/Vision/` vision |
 | `tests/DDU.UR10.TestKit` | tiny test runner (no NuGet packages) | teleop |
 | `tests/DDU.UR10.Core.Tests`, `tests/DDU.UR10.Vision.Tests` | tests | teleop, vision |
-| `tools/DDU.UR10.Probe` | read-only diagnostics against a real robot (`rtde <ip> [seconds]`); never moves the arm | teleop |
+| `tools/DDU.UR10.Probe` | read-only diagnostics: `rtde <robot-ip>`, `egh <turck-ip>`, `pad`; never moves the arm or the gripper | teleop |
 | `docs/` | design documents; `docs/vision/` | teleop; vision |
 | `packaging/` | Yak manifest and build scripts | teleop |
 

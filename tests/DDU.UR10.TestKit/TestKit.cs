@@ -32,10 +32,10 @@ public static class Assert
                 $"{what ?? "value"}: expected {Format(expected)} ± {Format(tolerance)}, got {Format(actual)}");
     }
 
-    public static void Throws<TException>(Action action, string? what = null) where TException : Exception
+    public static TException Throws<TException>(Action action, string? what = null) where TException : Exception
     {
         try { action(); }
-        catch (TException) { return; }
+        catch (TException e) { return e; }
         catch (Exception e) { throw new AssertionException($"{what ?? "call"}: expected {typeof(TException).Name}, got {e.GetType().Name}"); }
         throw new AssertionException($"{what ?? "call"}: expected {typeof(TException).Name}, nothing was thrown");
     }
