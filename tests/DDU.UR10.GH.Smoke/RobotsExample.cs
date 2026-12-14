@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Reflection;
+using DDU.UR10.GH.Components.Agent;
 using DDU.UR10.GH.Components.Teleop;
 using GH_IO.Serialization;
 using Grasshopper.Kernel;
@@ -12,7 +13,8 @@ namespace DDU.UR10.GH.Smoke;
 
 /// <summary>
 /// Writes the teleop definition for Ginger with the Robots-native components: Robots Load Robot System and two
-/// Create Tool (the SCHUNK meshes, open and closed), EGH Gripper, UR Teleop, Record Targets, Create Program.
+/// Create Tool (the SCHUNK meshes, open and closed), EGH Gripper, UR Teleop, Record Targets, Create Program,
+/// and the Agent Connector (off).
 /// One Mode list drives arm and gripper. Saved with Mode Real and Run off: opening it connects to nothing.
 /// Then checks it: read back, solved (Real, Run off), and a Sim session that records two targets.
 /// </summary>
@@ -34,7 +36,7 @@ internal static partial class Smoke
         "6. A stop (e-stop, protective stop) or a lost link: fix it on the pendant,\n" +
         "   then switch Run off and on.\n" +
         "7. Run off: the program stops, the arm stays.\n\n" +
-        "Recorded targets go to Create Program. Show Program Simulation to preview them.";
+        "Recorded targets go to Create Program. Show Program Simulation to preview them.\n\n" + AgentNotes;
 
     // Extract only passive mesh data from the tutorial. Never load its Remote, scripts or commands.
     static void RobotsExample(string source, string destination)
@@ -98,7 +100,7 @@ internal static partial class Smoke
             doc.AddObject(g, false);
         }
 
-        Panel("Notes", 40, 40, 360, 360, RobotsNotes);
+        Panel("Notes", 40, 40, 360, 470, RobotsNotes);
 
         // 1 Robot and tools (Robots)
         var name = Place(new Param_String { NickName = "Robot name" }, 470, 90);
@@ -188,6 +190,11 @@ internal static partial class Smoke
         Group("5  Record targets → Robots program", Color.FromArgb(150, 230, 200, 230),
             record, undo, speed, rec, recStatus, program, simulation);
 
+        // 6 Agent Connector: Claude or Codex use Rhino, this definition and the robot (off when the file opens)
+        var agentGroup = AddAgentGroup(doc, tele.Params.Output[3], 980, 740);
+        var agentOn = agentGroup.On;
+        var agent = agentGroup.Agent;
+
         // Robots' own kinematics, only to check that the arm and the SCHUNK meshes pose (not saved).
         var kin = Native("EFDA05EB-B281-4703-9C9E-B5F98A9B2E1D", 1600, 250);
         kin.Params.Input[0].AddSource(robot.Params.Output[0]);
@@ -206,6 +213,8 @@ internal static partial class Smoke
         Check(gr.Message == "Real · Off" && Out(gr, 1).Count == 1, "real gripper stays off until Enable; its tool still goes out");
         Check(tele.Session == null, "Real, Run off: no session");
         Check(Out(kin, 0).Count >= 8, "Robots UR10 links and SCHUNK mesh");
+        Check(agent.Message == "Off" && agent.RuntimeMessageLevel == GH_RuntimeMessageLevel.Blank && Out(agent, 0).Count == 1,
+            $"Agent Connector off, no warning or error ({agent.Message}, {agent.RuntimeMessageLevel})");
         if (failures != 0) return;
         doc.RemoveObject(kin, false);
 
@@ -214,25 +223,22 @@ internal static partial class Smoke
         if (!new GH_DocumentIO(doc).SaveQuiet(destination)) throw new IOException(destination);
         Console.WriteLine("Saved " + destination);
 
-        var proxy = typeof(GH_Document).Assembly.GetType("Grasshopper.Kernel.GH_CompiledObjectProxy")!;
-        var ctor = proxy.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-            .First(c => c.GetParameters() is [{ ParameterType: var t }, ..] && t.IsAssignableFrom(typeof(TeleopComponent)));
-        foreach (var obj in doc.Objects.DistinctBy(o => o.ComponentGuid))
-        {
-            if (Grasshopper.Instances.ComponentServer.ObjectProxies.Any(x => x.Guid == obj.ComponentGuid)) continue;
-            var instance = Activator.CreateInstance(obj.GetType());
-            Grasshopper.Instances.ComponentServer.AddProxy((IGH_ObjectProxy)ctor.Invoke(ctor.GetParameters().Length == 1 ? [instance] : [instance, null]));
-        }
+        RegisterPluginProxies();
         var io = new GH_DocumentIO();
         if (!io.Open(destination)) throw new IOException("Cannot read back the example.");
         using (var loaded = io.Document)
         {
             var copy = loaded.Objects.OfType<RobotsTeleop>().Single();
             var lists = loaded.Objects.OfType<GH_ValueList>().ToList();
-            Check(loaded.ObjectCount == doc.ObjectCount && !loaded.Objects.OfType<GH_BooleanToggle>().Single().Value
+            var toggles = loaded.Objects.OfType<GH_BooleanToggle>().ToDictionary(t => t.NickName, t => t.Value);
+            Check(loaded.ObjectCount == doc.ObjectCount && !toggles["Run"]
                   && lists.Single(l => l.NickName == "Mode").FirstSelectedItem.Name == "Real"
-                  && loaded.Objects.OfType<GH_Group>().Count() == 5,
-                "saved: all objects, 5 groups, Mode Real, Run off");
+                  && loaded.Objects.OfType<GH_Group>().Count() == 6,
+                "saved: all objects, 6 groups, Mode Real, Run off");
+            Check(!toggles["Agent"] && toggles["Read"] && !toggles["Edit"]
+                  && lists.Single(l => l.NickName == "Robot permission").FirstSelectedItem.Name == "Confirm"
+                  && loaded.Objects.OfType<AgentConnectorComponent>().Single().Params.Input[1].Sources.Single().Attributes.GetTopLevel.DocObject is RobotsTeleop,
+                "saved: Agent off, Read on, Edit off, Robot Confirm, Session from UR Teleop");
             loaded.Enabled = true;
             Solve(loaded);
             Report(loaded);
@@ -271,6 +277,42 @@ internal static partial class Smoke
         Check(Out(rec, 0).Count == 2 && Out(rec, 1).Count == 2, "two recorded targets and widths");
         Check(Out(program, 0).Count == 1 && Out(program, 3).Count == 0 && Out(program, 4).Count == 0 && Out(simulation, 0).Count >= 8,
             "Create Program and Program Simulation");
+
+        // The Agent Connector on the Sim session (connector.json in a temporary folder, not the user's).
+        string agentDir = Path.Combine(Path.GetTempPath(), "ddu-agent-example-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("DDU_UR10_AGENT_FILE", Path.Combine(agentDir, "connector.json"));
+        try
+        {
+            agentOn.Value = true;
+            agentOn.ExpireSolution(false);
+            Solve(doc);
+            string agentText = Out(agent, 0) is [GH_String st] ? st.Value : "";
+            Check(agent.Message == "Confirm" && agent.RuntimeMessageLevel == GH_RuntimeMessageLevel.Blank
+                  && agentText.Contains("Agent Connector: on") && agentText.Contains("UR Teleop Sim"),
+                "Agent on: Confirm, sees the Sim session: " + agentText.Split('\n')[0]);
+            var info = Core.Agent.AgentConnectorFile.Read();
+            if (info is not null)
+            {
+                agentHttp = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{info.Port}/") };
+                agentHttp.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", info.Token);
+                Rpc("initialize", new System.Text.Json.Nodes.JsonObject { ["protocolVersion"] = "2025-06-18" });
+                var (err, text) = Call("robot_state");
+                Check(!err && text.Contains("\"mode\": \"Sim\"") && text.Contains("\"permission\": \"Confirm\""),
+                    "robot_state through the connector: Sim, Confirm");
+            }
+            else Check(false, "connector.json written");
+            agentOn.Value = false;
+            agentOn.ExpireSolution(false);
+            Solve(doc);
+            Check(agent.Message == "Off", "Agent off again");
+        }
+        finally
+        {
+            agentHttp?.Dispose();
+            agentHttp = null;
+            Environment.SetEnvironmentVariable("DDU_UR10_AGENT_FILE", null);
+            try { Directory.Delete(agentDir, true); } catch (Exception) { }
+        }
         run.Value = false; run.ExpireSolution(false); Solve(doc);
     }
 }

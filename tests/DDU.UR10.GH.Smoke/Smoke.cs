@@ -48,6 +48,7 @@ internal static partial class Smoke
         try
         {
             if (args is ["--robots-example", var source, var dest]) RobotsExample(source, dest);
+            else if (args is ["--add-agent", var gh, var output]) AddAgentTo(gh, output);
             else if (args.Contains("--agent")) Agent();
             else
             {
