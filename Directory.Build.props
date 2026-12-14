@@ -1,6 +1,8 @@
 <Project>
   <!-- Shared settings for every project in the repo. -->
   <PropertyGroup>
+    <!-- Set before the paths below use it; the SDK only sets its default later. -->
+    <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
     <LangVersion>12.0</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
