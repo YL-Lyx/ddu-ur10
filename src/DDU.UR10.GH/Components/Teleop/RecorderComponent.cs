@@ -1,0 +1,271 @@
+using System.Drawing;
+using System.Globalization;
+using System.Windows.Forms;
+using DDU.UR10.Core.Kinematics;
+using DDU.UR10.Core.Teleop;
+using DDU.UR10.GH.Bridge;
+using GH_IO.Serialization;
+using Grasshopper.Kernel;
+using Grasshopper.Kernel.Data;
+using Grasshopper.Kernel.Types;
+using Rhino;
+using Rhino.Geometry;
+
+namespace DDU.UR10.GH.Components.Teleop;
+
+/// <summary>One recorded pose: joints, TCP pose (metres, robot base) and the gripper opening at that moment.</summary>
+internal sealed record RecordedPoint(double[] Q, Pose Tcp, double GripperMm, DateTime Utc)
+{
+    public string Serialize()
+    {
+        var c = CultureInfo.InvariantCulture;
+        double[] t = [Tcp.R00, Tcp.R01, Tcp.R02, Tcp.R10, Tcp.R11, Tcp.R12, Tcp.R20, Tcp.R21, Tcp.R22, Tcp.X, Tcp.Y, Tcp.Z];
+        return string.Join(";",
+            string.Join(",", Q.Select(x => x.ToString("R", c))),
+            string.Join(",", t.Select(x => x.ToString("R", c))),
+            GripperMm.ToString("R", c),
+            Utc.ToString("o", c));
+    }
+
+    public static RecordedPoint Parse(string s)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var parts = s.Split(';');
+        var q = parts[0].Split(',').Select(x => double.Parse(x, c)).ToArray();
+        var t = parts[1].Split(',').Select(x => double.Parse(x, c)).ToArray();
+        if (q.Length != 6 || t.Length != 12) throw new FormatException("bad recorded point");
+        var pose = new Pose(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], t[10], t[11]);
+        double g = double.Parse(parts[2], c);
+        var utc = DateTime.Parse(parts[3], c, DateTimeStyles.RoundtripKind);
+        return new RecordedPoint(q, pose, g, utc);
+    }
+}
+
+/// <summary>
+/// ③ Teleop Recorder: records poses while you drive (Record button, or R1 on the pad; □ / Undo deletes the last one).
+/// Outputs plain data and, with Robots, a list of targets. The points are saved in the .gh file.
+/// </summary>
+public sealed class RecorderComponent : GH_Component
+{
+    static readonly Guid Id = new("3e7a9c1b-5d2f-4b8e-a0c6-2f4d6e8a1b3c");
+    const int Format = 1;
+
+    readonly List<RecordedPoint> points = [];
+    TeleopSession? subscribed;
+    bool recordHeld, undoHeld, clearHeld, primed;
+    string lastEvent = "";
+
+    public RecorderComponent()
+        : base("Teleop Recorder", "Recorder",
+            "Records poses from UR Teleop: press Record (or R1 on the pad) to add the current pose, Undo (or □) to delete the last. " +
+            "Outputs joints, TCP planes, gripper openings and, with Robots, targets. Saved in the .gh file.",
+            DDU_UR10Info.Tab, "Teleop")
+    {
+    }
+
+    public override Guid ComponentGuid => Id;
+    public override GH_Exposure Exposure => GH_Exposure.primary;
+    protected override Bitmap Icon => TeleopIcons.Recorder;
+
+    protected override void RegisterInputParams(GH_InputParamManager p)
+    {
+        p.AddGenericParameter("Session", "Session", "Session output of UR Teleop.", GH_ParamAccess.item);
+        p.AddBooleanParameter("Record", "Record", "Connect a Button: adds the current pose (R1 on the pad does the same).", GH_ParamAccess.item, false);
+        p.AddBooleanParameter("Undo", "Undo", "Connect a Button: deletes the last pose (□ on the pad does the same).", GH_ParamAccess.item, false);
+        p.AddBooleanParameter("Clear", "Clear", "Connect a Button: deletes all poses (asks first).", GH_ParamAccess.item, false);
+        p.AddTextParameter("Type", "Type", "Joint: Robots joint targets (MoveJ). Cartesian: TCP plane targets, linear (MoveL).",
+            GH_ParamAccess.item, "Joint");
+        p.AddGenericParameter("Speed", "Speed", "With Robots: a Robots Speed, or a number in mm/s.", GH_ParamAccess.item);
+        p.AddGenericParameter("Zone", "Zone", "With Robots: a Robots Zone, or a number in mm.", GH_ParamAccess.item);
+        p.AddGenericParameter("Tool", "Tool", "With Robots: the Tool output of EGH Gripper.", GH_ParamAccess.item);
+        for (int i = 5; i < 8; i++) p[i].Optional = true;
+        p[0].Optional = true;
+    }
+
+    protected override void RegisterOutputParams(GH_OutputParamManager p)
+    {
+        p.AddNumberParameter("Joints", "Joints", "One branch per pose: 6 joint angles in radians.", GH_ParamAccess.tree);
+        p.AddPlaneParameter("Planes", "Planes", "TCP plane per pose, robot base = Rhino world.", GH_ParamAccess.list);
+        p.AddNumberParameter("Gripper", "Gripper", "Gripper opening per pose in mm (empty without a gripper).", GH_ParamAccess.list);
+        p.AddGenericParameter("Targets", "Targets", "With Robots: one target per pose.", GH_ParamAccess.list);
+        p.AddTextParameter("Info", "Info", "Number of poses and the last event.", GH_ParamAccess.item);
+    }
+
+    protected override void SolveInstance(IGH_DataAccess da)
+    {
+        object? sessionIn = null;
+        da.GetData(0, ref sessionIn);
+        bool record = false, undo = false, clear = false;
+        da.GetData(1, ref record);
+        da.GetData(2, ref undo);
+        da.GetData(3, ref clear);
+        string type = "Joint";
+        da.GetData(4, ref type);
+        object? speed = null, zone = null, tool = null;
+        da.GetData(5, ref speed);
+        da.GetData(6, ref zone);
+        da.GetData(7, ref tool);
+
+        var handle = sessionIn switch
+        {
+            GH_TeleopSession s => s.Value,
+            TeleopHandle h => h,
+            _ => null,
+        };
+        if (sessionIn is not null && handle is null)
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Session: connect the Session output of UR Teleop.");
+        Subscribe(handle?.Session);
+
+        // The first solve after adding or opening only takes the button states: a toggle saved as true is not a press.
+        if (primed)
+        {
+            if (record && !recordHeld) Record(handle);
+            if (undo && !undoHeld) Undo();
+            if (clear && !clearHeld && points.Count > 0) AskClear();
+        }
+        primed = true;
+        recordHeld = record;
+        undoHeld = undo;
+        clearHeld = clear;
+
+        bool cartesian = type.Trim().StartsWith("c", StringComparison.OrdinalIgnoreCase) || type.Trim().StartsWith("l", StringComparison.OrdinalIgnoreCase);
+        if (!cartesian && !type.Trim().StartsWith("j", StringComparison.OrdinalIgnoreCase))
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Type '{type}': use Joint or Cartesian. Joint is used.");
+
+        double units = TeleopInputs.UnitsPerMetre;
+        var tree = new GH_Structure<GH_Number>();
+        var planes = new List<GH_Plane>();
+        var grip = new List<GH_Number>();
+        var targets = new List<IGH_Goo>();
+        var robots = RobotsBridge.Current;
+        for (int i = 0; i < points.Count; i++)
+        {
+            var pt = points[i];
+            tree.AppendRange(pt.Q.Select(x => new GH_Number(x)), new GH_Path(i));
+            var plane = TeleopDisplay.ToPlane(pt.Tcp, units);
+            planes.Add(new GH_Plane(plane));
+            if (double.IsFinite(pt.GripperMm)) grip.Add(new GH_Number(pt.GripperMm));
+            if (robots is not null)
+                targets.Add(cartesian
+                    ? robots.MakeCartesianTarget(plane, tool, speed, zone, linear: true)
+                    : robots.MakeJointTarget((double[])pt.Q.Clone(), tool, speed, zone));
+        }
+        da.SetDataTree(0, tree);
+        da.SetDataList(1, planes);
+        da.SetDataList(2, grip);
+        da.SetDataList(3, targets);
+        da.SetData(4, $"{points.Count} poses" + (lastEvent.Length > 0 ? "; " + lastEvent : "") +
+                      (robots is null ? "; Robots not available: " + RobotsBridge.Status : ""));
+        Message = $"{points.Count} poses";
+        if (GripperChanges() > 0)
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Remark,
+                "The gripper opening changes between some poses; gripper commands inside a Robots program are not available yet.");
+    }
+
+    int GripperChanges()
+    {
+        int n = 0;
+        for (int i = 1; i < points.Count; i++)
+            if (double.IsFinite(points[i].GripperMm) && double.IsFinite(points[i - 1].GripperMm) &&
+                Math.Abs(points[i].GripperMm - points[i - 1].GripperMm) > 1) n++;
+        return n;
+    }
+
+    void Subscribe(TeleopSession? s)
+    {
+        if (ReferenceEquals(s, subscribed)) return;
+        if (subscribed is not null) subscribed.RecorderRequest -= OnPad;
+        subscribed = s;
+        if (s is not null) s.RecorderRequest += OnPad;
+    }
+
+    void OnPad(TeleopRequest r) => RhinoApp.InvokeOnUiThread((Action)(() =>
+    {
+        var s = subscribed;
+        if (s is null) return;
+        if (r == TeleopRequest.Record) Record(s);
+        else if (r == TeleopRequest.UndoRecord) Undo();
+        ExpireSolution(true);
+    }));
+
+    void Record(TeleopHandle? handle) => Record(handle?.Session);
+
+    void Record(TeleopSession? s)
+    {
+        var st = s?.Status;
+        if (st is null)
+        {
+            lastEvent = "nothing recorded: UR Teleop is not running";
+            return;
+        }
+        double width = st.Gripper is { } g ? g.WidthMm : double.NaN;
+        points.Add(new RecordedPoint((double[])st.Q.Clone(), st.Tcp, width, DateTime.UtcNow));
+        lastEvent = $"pose {points.Count} recorded";
+        s!.Engine.Log("info", $"recorder: pose {points.Count} recorded");
+        RecordUndo("Record pose");
+    }
+
+    void Undo()
+    {
+        if (points.Count == 0)
+        {
+            lastEvent = "nothing to delete";
+            return;
+        }
+        points.RemoveAt(points.Count - 1);
+        lastEvent = $"last pose deleted, {points.Count} left";
+        subscribed?.Engine.Log("info", "recorder: " + lastEvent);
+    }
+
+    void AskClear()
+    {
+        int n = points.Count;
+        RhinoApp.InvokeOnUiThread((Action)(() =>
+        {
+            if (MessageBox.Show($"Delete all {n} recorded poses?", "Teleop Recorder", MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            points.Clear();
+            lastEvent = "all poses deleted";
+            ExpireSolution(true);
+        }));
+    }
+
+    void RecordUndo(string name) => OnPingDocument()?.Modified();
+
+    protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)
+    {
+        base.AppendAdditionalComponentMenuItems(menu);
+        Menu_AppendItem(menu, "Record the current pose", (_, _) => { Record(subscribed); ExpireSolution(true); }, subscribed is not null);
+        Menu_AppendItem(menu, "Delete the last pose", (_, _) => { Undo(); ExpireSolution(true); }, points.Count > 0);
+        Menu_AppendItem(menu, "Delete all poses…", (_, _) => AskClear(), points.Count > 0);
+    }
+
+    public override bool Write(GH_IWriter writer)
+    {
+        writer.SetInt32("RecorderFormat", Format);
+        writer.SetInt32("Count", points.Count);
+        for (int i = 0; i < points.Count; i++) writer.SetString("Point", i, points[i].Serialize());
+        return base.Write(writer);
+    }
+
+    public override bool Read(GH_IReader reader)
+    {
+        points.Clear();
+        if (reader.ItemExists("RecorderFormat"))
+        {
+            int count = reader.ItemExists("Count") ? reader.GetInt32("Count") : 0;
+            for (int i = 0; i < count; i++)
+            {
+                try { points.Add(RecordedPoint.Parse(reader.GetString("Point", i))); }
+                catch (Exception) { lastEvent = "some saved poses could not be read"; }
+            }
+        }
+        return base.Read(reader);
+    }
+
+    public override void RemovedFromDocument(GH_Document document)
+    {
+        Subscribe(null);
+        base.RemovedFromDocument(document);
+    }
+}

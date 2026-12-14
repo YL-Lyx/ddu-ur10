@@ -22,12 +22,26 @@ public sealed class RobotsBridge
     static string status = "Robots not checked yet.";
 
     readonly Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo> makeTool;
+    readonly Func<double[], object?, object?, object?, IGH_Goo> makeJointTarget;
+    readonly Func<Plane, object?, object?, object?, bool, IGH_Goo> makeCartesianTarget;
 
-    RobotsBridge(string version, Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo> makeTool)
+    RobotsBridge(string version, Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo> makeTool,
+        Func<double[], object?, object?, object?, IGH_Goo> makeJointTarget,
+        Func<Plane, object?, object?, object?, bool, IGH_Goo> makeCartesianTarget)
     {
         RobotsVersion = version;
         this.makeTool = makeTool;
+        this.makeJointTarget = makeJointTarget;
+        this.makeCartesianTarget = makeCartesianTarget;
     }
+
+    /// <summary>A Robots JointTarget. Tool / speed / zone: Robots goo (or a number for speed mm/s, zone mm), or null.</summary>
+    public IGH_Goo MakeJointTarget(double[] joints, object? tool, object? speed, object? zone)
+        => makeJointTarget(joints, tool, speed, zone);
+
+    /// <summary>A Robots CartesianTarget at a TCP plane in the robot base frame.</summary>
+    public IGH_Goo MakeCartesianTarget(Plane plane, object? tool, object? speed, object? zone, bool linear)
+        => makeCartesianTarget(plane, tool, speed, zone, linear);
 
     /// <summary>The bridge, or null when Robots 2.x is not available (see <see cref="Status"/>).</summary>
     public static RobotsBridge? Current
@@ -97,9 +111,13 @@ public sealed class RobotsBridge
             var type = adapter.GetType(AdapterType, throwOnError: true)!;
             var makeTool = (Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo>)Delegate.CreateDelegate(
                 typeof(Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo>), type, "MakeTool");
+            var makeJoint = (Func<double[], object?, object?, object?, IGH_Goo>)Delegate.CreateDelegate(
+                typeof(Func<double[], object?, object?, object?, IGH_Goo>), type, "MakeJointTarget");
+            var makeCartesian = (Func<Plane, object?, object?, object?, bool, IGH_Goo>)Delegate.CreateDelegate(
+                typeof(Func<Plane, object?, object?, object?, bool, IGH_Goo>), type, "MakeCartesianTarget");
 
             message = $"Robots {version.ToString(3)}";
-            return new RobotsBridge(version.ToString(3), makeTool);
+            return new RobotsBridge(version.ToString(3), makeTool, makeJoint, makeCartesian);
         }
         catch (Exception e)
         {
