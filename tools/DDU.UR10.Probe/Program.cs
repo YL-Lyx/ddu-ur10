@@ -9,12 +9,13 @@ using DDU.UR10.Probe;
 //   DDU.UR10.Probe script [double-base int-base]  print the teleop URScript program (offline, sends nothing)
 //   DDU.UR10.Probe egh <turck-ip> [seconds]     EGH gripper status over the TURCK (Modbus 502, reads only)
 //   DDU.UR10.Probe pad [seconds]                DualSense over raw HID (read access only)
+//   DDU.UR10.Probe teleop-link <robot-ip> [s]   what UR Teleop real mode sees before PS (state + read-only preflight)
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
 string mode = args.Length > 0 ? args[0] : "";
 int needed = mode is "pad" or "script" ? 1 : 2;
-if (mode is not ("rtde" or "dashboard" or "registers" or "script" or "egh" or "pad") || args.Length < needed)
+if (mode is not ("rtde" or "dashboard" or "registers" or "script" or "egh" or "pad" or "teleop-link") || args.Length < needed)
 {
     Console.WriteLine("usage: DDU.UR10.Probe rtde <robot-ip> [seconds]");
     Console.WriteLine("       DDU.UR10.Probe dashboard <robot-ip>");
@@ -22,6 +23,7 @@ if (mode is not ("rtde" or "dashboard" or "registers" or "script" or "egh" or "p
     Console.WriteLine("       DDU.UR10.Probe script [double-base int-base]");
     Console.WriteLine("       DDU.UR10.Probe egh <turck-ip> [seconds]");
     Console.WriteLine("       DDU.UR10.Probe pad [seconds]");
+    Console.WriteLine("       DDU.UR10.Probe teleop-link <robot-ip> [seconds]");
     return 2;
 }
 
@@ -40,5 +42,6 @@ return mode switch
 {
     "rtde" => RtdeProbe.Run(args[1], seconds),
     "egh" => EghProbe.Run(args[1], seconds),
+    "teleop-link" => TeleopLinkProbe.Run(args[1], seconds),
     _ => PadProbe.Run(seconds),
 };

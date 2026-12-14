@@ -73,6 +73,8 @@ public sealed class TeleopEngine
     Dictionary<int, double>? escapeGoal;
     long escapeT0, cooldownUntil;
     bool unlockWhenOk;
+    string lockedProblem = "";   // the robot problem that set Locked
+    bool lockedIsProgram;        // ... and whether it was only our program missing
     bool needsNeutral = true;    // after (re)connect: sticks must be neutral before anything moves
     bool armWaitL1;              // real program halted: waiting for L1 with neutral sticks
     long rearmPendingUntil;      // a re-arm was requested: wait this long for the program to follow again
@@ -265,10 +267,15 @@ public sealed class TeleopEngine
         Deadman = Held(PadButton.L1);
 
         string problem = RealLike ? input.RobotProblem : "";
-        if (problem.Length > 0 && Locked.Length == 0)
+        bool programProblem = input.ProblemIsProgram && Mode == TeleopMode.Real;
+        // Locked by a robot problem whose kind changed (program missing <-> robot stopped): say what to do now.
+        bool kindChanged = problem.Length > 0 && Locked.Length > 0 && Locked == lockedProblem && programProblem != lockedIsProgram;
+        if (problem.Length > 0 && (Locked.Length == 0 || kindChanged))
         {
-            Locked = problem;
-            string how = input.ProblemIsProgram && Mode == TeleopMode.Real
+            Locked = lockedProblem = problem;
+            lockedIsProgram = programProblem;
+            if (!programProblem) unlockWhenOk = false;   // the user resets the robot, then presses PS
+            string how = programProblem
                 ? "press PS to send it again (the robot itself is fine)"
                 : "reset the robot on the pendant, then press PS";
             Log("error", $"STOPPED: {problem}. {char.ToUpperInvariant(how[0])}{how[1..]}.");
