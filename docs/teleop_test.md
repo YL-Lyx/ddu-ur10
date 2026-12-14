@@ -1,6 +1,6 @@
 # Robots teleoperation in Grasshopper
 
-The new components appear under **Robots → Teleoperation** and **Robots → Grippers**.
+The new components appear under **DDU UR10 → Teleoperation** and **DDU UR10 → Grippers**.
 Existing files keep their original component IDs and wire positions. Place the new components to use the new ports.
 The startup change also applies to the legacy UR Teleop component.
 
@@ -30,6 +30,16 @@ The two tool states switch at half width. Intermediate widths are numeric measur
 Targets store tool choices and widths. The example generates no physical gripper commands.
 A single Create Tool or the original cluster Tool output can also feed UR Teleop directly without an EGH handle.
 Reconnect the original tool definitions when reopening saved records.
+
+## Ginger definition
+
+`DDU_UR10_Teleop_Ginger.gh` is the same wiring for the real robot, in five groups:
+Robots (Load Robot System `DDU-UR10-Ginger`, two Create Tool), Mode, EGH Gripper, UR Teleop, Record Targets → Create Program.
+One Mode list (Sim, Rehearse, Real) feeds both UR Teleop and EGH Gripper. It is saved with Mode Real and Run off,
+so opening it connects to nothing. The real gripper stays off until Enable; its tool still goes to UR Teleop, so the
+arm can be driven before the gripper is enabled (Cross and Circle then do nothing).
+Create Program shows an error until the first pose is recorded.
+Regenerate it with `DDU.UR10.GH.Smoke.exe --robots-example <tutorial .gh> <output .gh>`; this also checks it.
 
 ## Run behavior
 

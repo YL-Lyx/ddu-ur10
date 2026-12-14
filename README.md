@@ -6,7 +6,7 @@ Grasshopper plugin for DDU's two UR10 CB3 robots (Ginger, Fred):
 - output that plugs into the Robots (visose) 2.x workflow;
 - a phone camera.
 
-Yak package `DDU-UR10`, Grasshopper tab "Robots". See the [native Robots workflow](docs/teleop_test.md) for the current ports and startup behavior. Design: [docs/DESIGN.md](docs/DESIGN.md) (teleop, packaging),
+Yak package `DDU-UR10`, Grasshopper tab "DDU UR10". See the [native Robots workflow](docs/teleop_test.md) for the current ports and startup behavior. Design: [docs/DESIGN.md](docs/DESIGN.md) (teleop, packaging),
 [docs/vision/](docs/vision/) (camera). Trying the teleop components in Rhino: [docs/teleop_test.md](docs/teleop_test.md).
 
 ## Layout

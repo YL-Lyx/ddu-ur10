@@ -9,7 +9,7 @@ public sealed class DDU_UR10Info : GH_AssemblyInfo
     public static readonly Guid AssemblyId = new("7bca7486-65bb-4bbe-87c0-721d47a71690");
 
     /// <summary>The tab all components appear in.</summary>
-    public const string Tab = "Robots";
+    public const string Tab = "DDU UR10";
 
     public override string Name => "DDU UR10";
 

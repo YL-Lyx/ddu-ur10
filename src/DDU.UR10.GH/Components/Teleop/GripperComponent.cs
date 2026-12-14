@@ -167,6 +167,8 @@ public class GripperComponent : GH_Component
                 enableHeld = enable;
                 primed = true;
                 Message = "Real · Off";
+                // The tool still goes out, so UR Teleop shows and drives the arm before the gripper is enabled.
+                if ((openTool ?? closeTool) is { } shown) da.SetData(1, shown);
                 da.SetData(3, "Off");
                 da.SetData(4, "Enable explicitly to request hardware access.");
                 return;

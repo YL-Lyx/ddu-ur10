@@ -114,7 +114,7 @@ public class TeleopComponent : GH_Component
             GH_ParamAccess.item);
         p.AddTextParameter("Status", "Status", "Mode, controller, speed, dead-man, lock, limits, robot, gripper and the latest messages.",
             GH_ParamAccess.item);
-        p.AddGenericParameter("Session", "Session", "For Teleop Recorder and DDU Camera: the run's joint history and status.",
+        p.AddGenericParameter("Session", "Session", "For Teleop Recorder and Phone Camera: the run's joint history and status.",
             GH_ParamAccess.item);
     }
 
@@ -160,7 +160,7 @@ public class TeleopComponent : GH_Component
                 if (Params.Input[1].SourceCount > 0 && cellIn == null)
                     throw new ArgumentException("Connected Tool has no data.");
                 if (Params.Input[2].SourceCount > 0 && gripperIn == null)
-                    throw new ArgumentException("Connected Gripper has no data.");
+                    AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "EGH Gripper is off: X and O do nothing until you press its Enable.");
                 var binding = RobotBinding.Create(robotIn, cellIn, gripper, mode, out var config);
                 if (handle.Binding?.Name != binding.Name) idleJoints = null;
                 handle.Binding = binding;
@@ -173,7 +173,7 @@ public class TeleopComponent : GH_Component
             {
                 baseCell = TeleopInputs.Cell(cellIn, out var error);
                 if (error != null) throw new ArgumentException(error);
-                if (robotIn != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "Legacy preview. Use Robots > Teleoperation > UR Teleop for Robot System input.");
+                if (robotIn != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "Legacy preview. Use the visible UR Teleop (DDU UR10 > Teleoperation) for Robot System input.");
             }
         }
         catch (Exception ex)
@@ -284,16 +284,7 @@ public class TeleopComponent : GH_Component
         {
             try
             {
-                var target = binding.Joint(q, binding.Tool);
-                var (tcpPlane, meshes) = binding.Api.SolvePose(binding.System, target, !Hidden);
-                double scale = units / 1000;
-                tcpPlane.Origin = (Point3d)((Vector3d)tcpPlane.Origin * scale);
-                foreach (var mesh in meshes)
-                    if (scale != 1) mesh.Scale(scale);
-                preview = meshes;
-                var extent = BoundingBox.Empty;
-                foreach (var mesh in meshes) extent.Union(mesh.GetBoundingBox(false));
-                if (extent.IsValid) bounds = extent;
+                var (target, tcpPlane) = PoseNative(binding, q, units);
                 da.SetData(0, target);
                 da.SetDataList(1, q.Select(x => new GH_Number(x)));
                 da.SetData(2, tcpPlane);
@@ -316,6 +307,22 @@ public class TeleopComponent : GH_Component
                 : robots.MakeTool("EGH", new Plane(new Point3d(0, 0, tcpZ * units), Vector3d.XAxis, Vector3d.YAxis));
             da.SetData(2, robots.MakeJointTarget((double[])q.Clone(), tool, null, null));
         }
+    }
+
+    /// <summary>Poses the Robots model (arm and tool meshes) at q for the preview; returns the target and the TCP.</summary>
+    (IGH_Goo Target, Plane Tcp) PoseNative(RobotBinding binding, double[] q, double units)
+    {
+        var target = binding.Joint(q, binding.Tool);
+        var (tcpPlane, meshes) = binding.Api.SolvePose(binding.System, target, !Hidden);
+        double scale = units / 1000;
+        tcpPlane.Origin = (Point3d)((Vector3d)tcpPlane.Origin * scale);
+        foreach (var mesh in meshes)
+            if (scale != 1) mesh.Scale(scale);
+        preview = meshes;
+        var extent = BoundingBox.Empty;
+        foreach (var mesh in meshes) extent.Union(mesh.GetBoundingBox(false));
+        if (extent.IsValid) bounds = extent;
+        return (target, tcpPlane);
     }
 
     string SessionKey(TeleopMode mode, CellConfig? config)
@@ -494,7 +501,16 @@ public class TeleopComponent : GH_Component
             lastSolveTicks = Stopwatch.GetTimestamp();
             doc.ScheduleSolution(1, _ => ExpireSolution(false));
         }
-        else if (redraw && !Hidden) RhinoDoc.ActiveDoc?.Views.ActiveView?.Redraw();
+        else if (redraw && !Hidden)
+        {
+            // Robots model: pose it at the live joints, so the arm moves smoothly between solves too.
+            if (Native && handle.Binding is { } b && session?.Status is { } st)
+            {
+                try { PoseNative(b, st.Q, TeleopInputs.UnitsPerMetre); }
+                catch (Exception e) { Debug.WriteLine("UR Teleop preview: " + e.Message); }
+            }
+            RhinoDoc.ActiveDoc?.Views.ActiveView?.Redraw();
+        }
     }
 
     static string Signature(TeleopStatus st)
