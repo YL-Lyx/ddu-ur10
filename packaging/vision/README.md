@@ -7,7 +7,7 @@ model components say "Install the DDU-UR10-Vision package".
 
 - Build: `pwsh packaging/vision/build.ps1` (Release build of the adapter, then `yak build`). About 20 MB packed.
 - Contents: the six runtime DLLs (no DirectML.Debug, .pdb or .lib), `licenses/`, `THIRD-PARTY-NOTICES.md`,
-  `LICENSE.txt` (MIT, the project's), `manifest.yml`.
+  `LICENSE.txt` (the project's `LICENSE`), `manifest.yml`.
 - Installed by Yak to `%APPDATA%\McNeel\Rhinoceros\packages\8.0\DDU-UR10-Vision\<version>\`, where `OnnxHost`
   looks for it. Development builds are found in `artifacts\vision\<Configuration>` instead.
 - The models are not in the package: they are downloaded in the plugin's model window from the GitHub Release

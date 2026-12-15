@@ -2,6 +2,24 @@
 
 Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evidence\…` (private, not distributed).
 
+## 0.2.0 – 2026-12-15 (UTC ≈ 14:45): vision merged, both packages on the test server, public push pending
+
+Owner request (chat): "merge and publish 0.2.0".
+
+| Step | Result |
+|---|---|
+| Merge | `vision` `8a0e415` into `release` as `33bfd6b`; conflicts `DDU.UR10.sln` (both project sets kept), `LICENSE` (release kept) |
+| Version | `6af8e8d`: `Directory.Build.props` 0.2.0; manifest text names the vision components and the optional runtime package |
+| Tests | Core 129/129; Vision 48/48; package runtime inference + calibration 11/11; Test-Package 30/30; smoke 93/93 and 94/94; examples 23/23 and 72/72; Rhino UI vision smoke from the packages: 15 components, no errors |
+| DDU-UR10 0.2.0 | `artifacts\release\0.2.0\rh8\6af8e8de21-20261215T141502Z\out\ddu-ur10-0.2.0-rh8_31-win.yak`, SHA-256 `e89cc250ba5469e11c380ddc225d35774eef73abbe656e6aafc577e604b8b99b` |
+| DDU-UR10-Vision 0.1.0 | `artifacts\packages\ddu-ur10-vision-0.1.0-any-win.yak` (41 MB), SHA-256 `8bfa94d4bb5fa9b4582d23117ba64c442d4ec576ffd521e2ac3cec898108de15` |
+| Test server | both pushed 14:32 UTC; hosted files downloaded back, SHA-256 identical |
+| Gate C | `GATE_C_2026-12-15_0.2.0.md`: GO (Rhino 8) |
+| Models | R23: GitHub Release `models-v1` missing (24 × 404); assets staged and verified in `evidence\models-v1-assets` |
+| Public server | not pushed yet |
+
+Observation: the first headless Rhino start from the new unpacked folder took 111 s (later starts 6–20 s from the same
+folder); recorded, not investigated further.
 ## PUBLISHED – 2026-12-15 13:37 UTC: DDU-UR10 0.1.0 for Rhino 8 (ASSISTED install)
 
 | Step | Result |
