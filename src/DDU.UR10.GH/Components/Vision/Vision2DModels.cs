@@ -47,198 +47,132 @@ internal static class Models
 
     public static IEnumerable<Detection2D> Detections2D(IEnumerable<object> raw) =>
         raw.Select(Geo.Unwrap<Detection2D>).Where(d => d is not null).Cast<Detection2D>();
+
+    /// <summary>The 80 COCO classes RF-DETR knows; any other name goes to OWLv2.</summary>
+    public static readonly HashSet<string> Coco = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light", "fire hydrant",
+        "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe",
+        "backpack", "umbrella", "handbag", "tie", "suitcase", "frisbee", "skis", "snowboard", "sports ball", "kite", "baseball bat",
+        "baseball glove", "skateboard", "surfboard", "tennis racket", "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl",
+        "banana", "apple", "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "couch",
+        "potted plant", "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote", "keyboard", "cell phone", "microwave",
+        "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase", "scissors", "teddy bear", "hair drier", "toothbrush",
+    };
+
+    /// <summary>RF-DETR boxes (no masks: boxes are for what and where; Locate and grasping make their own outline).</summary>
+    public static List<Detection2D> FindCoco(ModelComponent owner, RgbImage rgb, double threshold, CancellationToken cancel)
+    {
+        var s = ModelRuntime.Get(owner, RfDetr, ObjectDetector.FileName);
+        var m = ModelCatalog.Get(RfDetr);
+        return ObjectDetector.Detect(s, rgb, threshold, ModelStore.PathOf(m, ObjectDetector.ClassesFile), masks: false, cancel: cancel);
+    }
 }
 
-/// <summary>Detect Objects: boxes of objects; RF-DETR without a prompt, OWLv2 with a text prompt.</summary>
+/// <summary>Detect Objects: what is in the picture and where (boxes). COCO names go to RF-DETR, other words to OWLv2.</summary>
 public sealed class DetectObjectsComponent : ModelComponent
 {
     public DetectObjectsComponent()
         : base("Detect Objects", "Detect",
-            "Object detection. Without a Prompt: RF-DETR Seg (the 80 COCO classes, fast, with masks). With a Prompt: OWLv2 " +
-            "zero-shot detection of what the text says (\"wooden block\"), no training, slower.",
+            "Object detection: what is in the picture and where. Objects names what to find, one per item: names of the 80 COCO " +
+            "classes (\"cup\", \"person\") go to RF-DETR (fast), any other words (\"wooden block\") to OWLv2 (zero-shot, slower). " +
+            "Empty: everything RF-DETR knows. The picture with the boxes is shown on the component.",
             "Vision 2D")
     { }
 
     public override Guid ComponentGuid => new("ab4f76a2-d950-402e-b99c-05c6fd961e1f");
     public override GH_Exposure Exposure => GH_Exposure.primary;
-    protected override Bitmap Icon => VisionIcons.Get("D", VisionIcons.Vision2D);
+    protected override Bitmap Icon => VisionIcons.DetectObjects;
 
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
-        p.AddGenericParameter("Image", "Image", "An Image from a camera component or Load Image.", GH_ParamAccess.item);
-        p.AddTextParameter("Prompt", "Prompt", "Optional: what to find, in English, one object per item (\"wooden block\"). Empty uses RF-DETR's classes.", GH_ParamAccess.list);
-        p.AddTextParameter("Classes", "Classes", "Optional: which classes to keep (\"person\", \"cup\").", GH_ParamAccess.list);
+        p.AddGenericParameter("Image", "Image", "Phone Camera's Image (or Load Image).", GH_ParamAccess.item);
+        p.AddTextParameter("Objects", "Objects", "What to find, in English, one per item. Empty: the 80 COCO classes.", GH_ParamAccess.list);
         p.AddNumberParameter("Threshold", "Threshold", "Lowest score kept, 0 to 1. Empty: 0.5 for RF-DETR, 0.1 for OWLv2 (its scores run lower).", GH_ParamAccess.item);
-        p[1].Optional = p[2].Optional = p[3].Optional = true;
-    }
-
-    protected override void RegisterOutputParams(GH_OutputParamManager p)
-    {
-        p.AddGenericParameter("Detections", "Detections", "Detection2D list, best first.", GH_ParamAccess.list);
-        p.AddGenericParameter("Preview", "Preview", "The picture with the detections drawn on it.", GH_ParamAccess.item);
-        p.AddTextParameter("Status", "Status", "What was found, by which model, how fast.", GH_ParamAccess.item);
-    }
-
-    protected override void SolveInstance(IGH_DataAccess da)
-    {
-        object? o = null;
-        if (!da.GetData(0, ref o)) return;
-        var image = Geo.Image(o);
-        if (image is null) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Image expects an Image."); return; }
-        var prompts = new List<string>();
-        da.GetDataList(1, prompts);
-        prompts = prompts.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList();
-        var classes = new List<string>();
-        da.GetDataList(2, classes);
-        double threshold = double.NaN;
-        da.GetData(3, ref threshold);
-        bool prompted = prompts.Count > 0;
-        if (double.IsNaN(threshold)) threshold = prompted ? 0.1 : 0.5;
-        string key = $"{Models.KeyOf(image)}|{string.Join("/", prompts)}|{threshold}";
-        string[] models = prompted ? [Models.Owl] : [Models.RfDetr];
-        if (!Compute(da, key, models, cancel =>
-        {
-            var rgb = RgbImage.Of(image);
-            List<Detection2D> found;
-            string where;
-            if (prompted)
-            {
-                var s = ModelRuntime.Get(this, Models.Owl, "model_fp16.onnx");
-                var all = TextDetector.Detect(s, Models.Tokenizer(), rgb, prompts, Math.Min(threshold, 0.01));
-                found = all.Where(d => d.Score >= threshold).ToList();
-                where = $"OWLv2 on the {Where(s)}";
-                if (found.Count == 0 && all.Count > 0)
-                    where += string.Join("", prompts.Select(q => all.Where(d => d.Class == q).OrderByDescending(d => d.Score).FirstOrDefault())
-                        .Where(d => d is not null).Select(d => string.Create(CultureInfo.InvariantCulture, $"; best {d!.Class} {d.Score:0.000}")))
-                        + "; lower Threshold to keep these";
-            }
-            else
-            {
-                var s = ModelRuntime.Get(this, Models.RfDetr, ObjectDetector.FileName);
-                var m = ModelCatalog.Get(Models.RfDetr);
-                found = ObjectDetector.Detect(s, rgb, threshold, ModelStore.PathOf(m, ObjectDetector.ClassesFile), cancel: cancel);
-                where = $"RF-DETR on the {Where(s)}";
-            }
-            found = found.Select(d => d with { Image = image }).ToList();
-            return (found, where, Preview.Draw(rgb, found));
-        }, out var result) && result.found is null) return;
-        if (result.found is null) return;
-        var list = result.found;
-        if (classes.Count > 0) list = list.Where(d => classes.Any(c => string.Equals(c.Trim(), d.Class, StringComparison.OrdinalIgnoreCase))).ToList();
-        da.SetDataList(0, list.Select(d => new GH_Detection2D(d)));
-        da.SetData(1, result.Item3);
-        Face(result.Item3);
-        var counts = list.GroupBy(d => d.Class).Select(g => $"{g.Count()} {g.Key}");
-        da.SetData(2, list.Count == 0 ? $"nothing above {threshold:0.00} ({result.where})" : $"{string.Join(", ", counts)} ({result.where})");
-    }
-}
-
-/// <summary>Segment Objects: a mask for each box (SAM 2.1), or for picked points.</summary>
-public sealed class SegmentObjectsComponent : ModelComponent
-{
-    public SegmentObjectsComponent()
-        : base("Segment Objects", "Segment",
-            "Promptable segmentation (SAM 2.1): a mask for each box from Detect Objects, or for each pixel point given. " +
-            "The mask gives Locate Objects the object's outline and turn.",
-            "Vision 2D")
-    { }
-
-    public override Guid ComponentGuid => new("bb4d94df-12de-42d3-a972-66f20726a90e");
-    public override GH_Exposure Exposure => GH_Exposure.primary;
-    protected override Bitmap Icon => VisionIcons.Get("S", VisionIcons.Vision2D);
-
-    protected override void RegisterInputParams(GH_InputParamManager p)
-    {
-        p.AddGenericParameter("Image", "Image", "The Image the Detections or Points are in.", GH_ParamAccess.item);
-        p.AddGenericParameter("Detections", "Detections", "Optional: Detection2D whose boxes are the prompts.", GH_ParamAccess.list);
-        p.AddPointParameter("Points", "Points", "Optional: pixel points (x right, y down, as Deconstruct Detection2D), one object each.", GH_ParamAccess.list);
         p[1].Optional = p[2].Optional = true;
     }
 
-    protected override void RegisterOutputParams(GH_OutputParamManager p)
-    {
-        p.AddGenericParameter("Detections", "Detections", "Detection2D with masks; the box becomes the mask's rotated box.", GH_ParamAccess.list);
-        p.AddGenericParameter("Preview", "Preview", "The picture with the masks drawn on it.", GH_ParamAccess.item);
-        p.AddTextParameter("Status", "Status", "How many masks, how fast.", GH_ParamAccess.item);
-    }
+    protected override void RegisterOutputParams(GH_OutputParamManager p) =>
+        p.AddGenericParameter("Detections", "Detections", "Detection2D list, best first: class, score, box, and the Image (for Locate Objects).", GH_ParamAccess.list);
 
     protected override void SolveInstance(IGH_DataAccess da)
     {
         object? o = null;
         if (!da.GetData(0, ref o)) return;
         var image = Geo.Image(o);
-        if (image is null) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Image expects an Image."); return; }
-        var raw = new List<object>();
-        da.GetDataList(1, raw);
-        var dets = Models.Detections2D(raw).ToList();
-        var points = new List<Point3d>();
-        da.GetDataList(2, points);
-        if (dets.Count == 0 && points.Count == 0)
-        {
-            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Connect Detections (boxes) or Points to say what to segment.");
-            return;
-        }
-        string key = $"{Models.KeyOf(image)}|{Models.KeyOf(dets)}|{string.Join(";", points.Select(q => $"{q.X:0.0},{q.Y:0.0}"))}";
-        if (!Compute(da, key, [Models.Sam], cancel =>
+        if (image is null) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Image expects an Image from Phone Camera or Load Image."); return; }
+        var objects = new List<string>();
+        da.GetDataList(1, objects);
+        objects = objects.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        double threshold = double.NaN;
+        da.GetData(2, ref threshold);
+        var coco = objects.Where(Models.Coco.Contains).ToList();
+        var words = objects.Where(x => !Models.Coco.Contains(x)).ToList();
+        bool rf = objects.Count == 0 || coco.Count > 0, owl = words.Count > 0;
+        double rfMin = double.IsNaN(threshold) ? 0.5 : threshold, owlMin = double.IsNaN(threshold) ? 0.1 : threshold;
+        string key = $"{Models.KeyOf(image)}|{string.Join("/", objects)}|{threshold}";
+        var models = new List<string>();
+        if (rf) models.Add(Models.RfDetr);
+        if (owl) models.Add(Models.Owl);
+        if (!Compute(da, key, models, cancel =>
         {
             var rgb = RgbImage.Of(image);
-            var enc = ModelRuntime.Get(this, Models.Sam, "vision_encoder_fp16.onnx");
-            var dec = ModelRuntime.Get(this, Models.Sam, "prompt_encoder_mask_decoder_fp16.onnx");
-            var emb = Segmenter.Encode(enc, image.Frame, rgb);
-            var output = new List<Detection2D>();
-            int lost = 0;
-            foreach (var d in dets)
+            var found = new List<Detection2D>();
+            var notes = new List<string>();
+            if (rf)
             {
-                cancel.ThrowIfCancellationRequested();
-                var (mask, iou, _) = Segmenter.Segment(dec, emb, rgb.Width, rgb.Height, d.Box.Bounds(), []);
-                if (mask is null) { lost++; continue; }
-                output.Add(d with { Mask = mask, Box = mask.MinAreaBox(), Image = image });
+                var d = Models.FindCoco(this, rgb, rfMin, cancel);
+                if (coco.Count > 0) d = d.Where(x => coco.Contains(x.Class, StringComparer.OrdinalIgnoreCase)).ToList();
+                found.AddRange(d);
             }
-            foreach (var q in points)
+            if (owl)
             {
-                cancel.ThrowIfCancellationRequested();
-                var (mask, iou, _) = Segmenter.Segment(dec, emb, rgb.Width, rgb.Height, null, [(q.X, q.Y, 1)]);
-                if (mask is null) { lost++; continue; }
-                output.Add(new Detection2D { Class = "point", Score = iou, Box = mask.MinAreaBox(), Mask = mask, Image = image, Model = "SAM 2.1 small" });
+                var s = ModelRuntime.Get(this, Models.Owl, "model_fp16.onnx");
+                var all = TextDetector.Detect(s, Models.Tokenizer(), rgb, words, Math.Min(owlMin, 0.01));
+                found.AddRange(all.Where(d => d.Score >= owlMin));
+                foreach (var w in words.Where(w => !found.Any(d => d.Class == w)))
+                    if (all.Where(d => d.Class == w).OrderByDescending(d => d.Score).FirstOrDefault() is { } best)
+                        notes.Add(string.Create(CultureInfo.InvariantCulture, $"best {w} {best.Score:0.000}: lower Threshold to keep it"));
             }
-            return (output, lost, Preview.Draw(rgb, output), Where(enc));
-        }, out var r) && r.output is null) return;
-        if (r.output is null) return;
-        da.SetDataList(0, r.output.Select(d => new GH_Detection2D(d)));
-        da.SetData(1, r.Item3);
-        Face(r.Item3);
-        da.SetData(2, $"{r.output.Count} masks" + (r.lost > 0 ? $", {r.lost} prompts gave no mask" : "") + $" (SAM 2.1 on the {r.Item4})");
+            found = found.OrderByDescending(d => d.Score).Select(d => d with { Image = image }).ToList();
+            var counts = found.GroupBy(d => d.Class).Select(g => $"{g.Count()} {g.Key}");
+            string caption = found.Count == 0 ? "nothing found" + (notes.Count > 0 ? "; " + string.Join("; ", notes) : "") : string.Join(", ", counts);
+            return (found, notes, Preview.Draw(rgb, found, caption));
+        }, out var result) && result.found is null) return;
+        if (result.found is null) return;
+        da.SetDataList(0, result.found.Select(d => new GH_Detection2D(d)));
+        foreach (var n in result.notes) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, n);
+        Face(result.Item3);
     }
 }
 
-/// <summary>Estimate Human Pose: body keypoints per person box, optional hand keypoints and open palm / fist.</summary>
+/// <summary>Estimate Human Pose: people's body keypoints, optional hand keypoints and open palm / fist.</summary>
 public sealed class EstimateHumanPoseComponent : ModelComponent
 {
     public EstimateHumanPoseComponent()
         : base("Estimate Human Pose", "HumanPose",
-            "Human pose estimation (RTMPose): 17 body keypoints for each person box; with Hands also 21 keypoints per hand " +
-            "and whether the hand is open or a fist.",
+            "Human pose estimation (RTMPose): 17 body keypoints for each person; with Hands also 21 keypoints per hand and " +
+            "whether it is open or a fist. Finds the people itself (RF-DETR), or takes them from Detect Objects.",
             "Vision 2D")
     { }
 
     public override Guid ComponentGuid => new("e6d98cd3-e58d-40e0-b999-2bc4e551c41c");
     public override GH_Exposure Exposure => GH_Exposure.primary;
-    protected override Bitmap Icon => VisionIcons.Get("H", VisionIcons.Vision2D);
+    protected override Bitmap Icon => VisionIcons.HumanPose;
 
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
-        p.AddGenericParameter("Image", "Image", "The Image.", GH_ParamAccess.item);
-        p.AddGenericParameter("Detections", "Detections", "The people boxes (Detect Objects, class person). Empty: the whole picture is one person.", GH_ParamAccess.list);
+        p.AddGenericParameter("Image", "Image", "Phone Camera's Image (or Load Image).", GH_ParamAccess.item);
+        p.AddGenericParameter("People", "People", "Optional: person Detections from Detect Objects. Empty: the people are found here.", GH_ParamAccess.list);
         p.AddBooleanParameter("Hands", "Hands", "Also find hand keypoints and the gesture.", GH_ParamAccess.item, false);
         p[1].Optional = true;
     }
 
     protected override void RegisterOutputParams(GH_OutputParamManager p)
     {
-        p.AddGenericParameter("Detections", "Detections", "Detection2D with keypoints: one per person, and with Hands one per hand.", GH_ParamAccess.list);
-        p.AddTextParameter("Gesture", "Gesture", "Per hand: open, fist or none (with Hands).", GH_ParamAccess.list);
-        p.AddGenericParameter("Preview", "Preview", "The picture with the skeletons drawn on it.", GH_ParamAccess.item);
-        p.AddTextParameter("Status", "Status", "How many people and hands.", GH_ParamAccess.item);
+        p.AddGenericParameter("People", "People", "One Detection2D per person, with the 17 body keypoints (for Locate Objects).", GH_ParamAccess.list);
+        p.AddGenericParameter("Hands", "Hands", "One Detection2D per hand found (left hand, right hand), with 21 keypoints.", GH_ParamAccess.list);
+        p.AddTextParameter("Gestures", "Gestures", "open or fist, one per hand, same order as Hands.", GH_ParamAccess.list);
     }
 
     protected override void SolveInstance(IGH_DataAccess da)
@@ -246,55 +180,95 @@ public sealed class EstimateHumanPoseComponent : ModelComponent
         object? o = null;
         if (!da.GetData(0, ref o)) return;
         var image = Geo.Image(o);
-        if (image is null) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Image expects an Image."); return; }
+        if (image is null) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Image expects an Image from Phone Camera or Load Image."); return; }
         var raw = new List<object>();
         da.GetDataList(1, raw);
-        var people = Models.Detections2D(raw).ToList();
+        var given = Models.Detections2D(raw).Where(d => string.Equals(d.Class, "person", StringComparison.OrdinalIgnoreCase)).ToList();
         bool hands = false;
         da.GetData(2, ref hands);
-        string key = $"{Models.KeyOf(image)}|{Models.KeyOf(people)}|{hands}";
-        string[] models = hands ? [Models.Body, Models.Hand] : [Models.Body];
+        string key = $"{Models.KeyOf(image)}|{Models.KeyOf(given)}|{hands}|{raw.Count}";
+        var models = new List<string> { Models.Body };
+        if (raw.Count == 0) models.Add(Models.RfDetr);
+        if (hands) models.Add(Models.Hand);
         if (!Compute(da, key, models, cancel =>
         {
             var rgb = RgbImage.Of(image);
             var body = ModelRuntime.Get(this, Models.Body, "end2end.onnx");
             var hand = hands ? ModelRuntime.Get(this, Models.Hand, "end2end.onnx") : null;
-            var boxes = people.Count > 0
-                ? people.Select(d => (d, d.Box.Bounds())).ToList()
-                : [(null as Detection2D, (0.0, 0.0, (double)rgb.Width, (double)rgb.Height))];
-            var output = new List<Detection2D>();
+            var boxes = raw.Count > 0 ? given : Models.FindCoco(this, rgb, 0.5, cancel).Where(d => d.Class == "person").ToList();
+            var people = new List<Detection2D>();
+            var handList = new List<Detection2D>();
             var gestures = new List<string>();
-            foreach (var (d, box) in boxes)
+            foreach (var d in boxes)
             {
                 cancel.ThrowIfCancellationRequested();
-                var k = PoseEstimator.Run(body, rgb, box, PoseEstimator.Body17);
-                double score = k.Average(p => p.Score);
-                var person = d is null
-                    ? new Detection2D { Class = "person", Score = score, Box = Box2D.FromCorners(box.Item1, box.Item2, box.Item3, box.Item4), Model = "RTMPose-m" }
-                    : d;
-                output.Add(person with { Keypoints = k, Image = image });
+                var k = PoseEstimator.Run(body, rgb, d.Box.Bounds(), PoseEstimator.Body17);
+                people.Add(d with { Keypoints = k, Image = image });
                 if (hand is null) continue;
                 foreach (bool left in new[] { true, false })
                 {
-                    if (PoseEstimator.HandBox(k, left) is not { } hb) { gestures.Add((left ? "left" : "right") + ": none"); continue; }
+                    if (PoseEstimator.HandBox(k, left) is not { } hb) continue;
                     var hk = PoseEstimator.Run(hand, rgb, hb, PoseEstimator.Hand21);
-                    string g = PoseEstimator.Gesture(hk);
-                    gestures.Add((left ? "left" : "right") + ": " + g);
-                    output.Add(new Detection2D
+                    gestures.Add(PoseEstimator.Gesture(hk));
+                    handList.Add(new Detection2D
                     {
                         Class = left ? "left hand" : "right hand", Score = hk.Average(p => p.Score), Box = Box2D.FromCorners(hb.X0, hb.Y0, hb.X1, hb.Y1),
                         Keypoints = hk, Image = image, Model = "RTMPose-m hand",
                     });
                 }
             }
-            return (output, gestures, Preview.Draw(rgb, output));
-        }, out var r) && r.output is null) return;
-        if (r.output is null) return;
-        da.SetDataList(0, r.output.Select(d => new GH_Detection2D(d)));
-        da.SetDataList(1, r.gestures);
-        da.SetData(2, r.Item3);
-        Face(r.Item3);
-        int n = r.output.Count(d => d.Class == "person");
-        da.SetData(3, $"{n} people" + (hands ? ", " + string.Join(", ", r.gestures) : ""));
+            string caption = $"{people.Count} people" + (hands ? ", " + string.Join(", ", handList.Select((h, i) => $"{h.Class.Split(' ')[0]} {gestures[i]}")) : "");
+            return (people, handList, gestures, Preview.Draw(rgb, [.. people, .. handList], caption));
+        }, out var r) && r.people is null) return;
+        if (r.people is null) return;
+        da.SetDataList(0, r.people.Select(d => new GH_Detection2D(d)));
+        da.SetDataList(1, r.handList.Select(d => new GH_Detection2D(d)));
+        da.SetDataList(2, r.gestures);
+        Face(r.Item4);
+    }
+}
+
+/// <summary>Deconstruct Detection: the parts of a Detection2D or Detection3D.</summary>
+public sealed class DeconstructDetectionComponent : GH_Component
+{
+    public DeconstructDetectionComponent()
+        : base("Deconstruct Detection", "DeDetect",
+            "Class and score of a detection; for a Detection3D (Locate Objects) also its pose and box in Rhino world.",
+            DDU_UR10Info.Tab, "Vision 2D")
+    { }
+
+    public override Guid ComponentGuid => new("1f4c8a6e-2d3b-4e7a-9c05-6b8d2e4f7a13");
+    public override GH_Exposure Exposure => GH_Exposure.secondary;
+    protected override Bitmap Icon => VisionIcons.DeconstructDetection;
+
+    protected override void RegisterInputParams(GH_InputParamManager p) =>
+        p.AddGenericParameter("Detection", "Detection", "A Detection2D (Detect Objects, Estimate Human Pose) or Detection3D (Locate Objects).", GH_ParamAccess.item);
+
+    protected override void RegisterOutputParams(GH_OutputParamManager p)
+    {
+        p.AddTextParameter("Class", "Class", "What it is (the class or the words it was found by).", GH_ParamAccess.item);
+        p.AddNumberParameter("Score", "Score", "Confidence 0 to 1.", GH_ParamAccess.item);
+        p.AddPlaneParameter("Pose", "Pose", "Detection3D only: the object's pose in Rhino world.", GH_ParamAccess.item);
+        p.AddBoxParameter("Box", "Box", "Detection3D only: the object's box in Rhino world (height 0 when not known).", GH_ParamAccess.item);
+    }
+
+    protected override void SolveInstance(IGH_DataAccess da)
+    {
+        object? o = null;
+        if (!da.GetData(0, ref o)) return;
+        if (Geo.Unwrap<Detection3D>(o) is { } d3)
+        {
+            double u = PoseConvert.UnitsPerMetre;
+            da.SetData(0, d3.Class);
+            da.SetData(1, d3.Score);
+            da.SetData(2, PoseConvert.ToPlane(d3.Pose, u));
+            da.SetData(3, Geo.BoxOf(d3, u));
+        }
+        else if (Geo.Unwrap<Detection2D>(o) is { } d2)
+        {
+            da.SetData(0, d2.Class);
+            da.SetData(1, d2.Score);
+        }
+        else AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Detection expects a Detection2D or Detection3D.");
     }
 }

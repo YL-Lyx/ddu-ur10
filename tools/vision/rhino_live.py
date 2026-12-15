@@ -21,7 +21,6 @@ STOP = os.path.join(OUT, "stop")
 SECONDS = float(os.environ.get("DDU_LIVE_SECONDS", "120"))
 RATE = float(os.environ.get("DDU_LIVE_RATE", "8"))
 GHA = os.environ.get("DDU_GHA_FOLDER", r"C:\dev\ddu-ur10-vision\artifacts\plugin\Debug")
-REFERENCE = os.path.join(os.path.expanduser("~"), ".phone_vision", "grasp", "reference.jpg")
 T0 = time.time()
 
 
@@ -96,6 +95,7 @@ def main():
 
     def put(c, name, *goos):
         p = inp(c, name)
+        p.PersistentData.Clear()
         for g in goos:
             p.PersistentData.Append(g)
 
@@ -106,37 +106,22 @@ def main():
             "-0.009297989259648014 0 0 0 0 solve_views")
     cam = add("Phone Camera", "da8e308d-efe8-40f9-a3db-5df9f1141b2d", 60, 60)
     put(cam, "Rate", GH_Number(RATE))
-    put(cam, "Camera Info", GH_String(info))
+    put(cam, "Calibration", GH_String(f"cal1|{info}|-|-|0|NaN|NaN|NaN|NaN|2026-12-11T00:00:00"))
 
     coco = add("Detect Objects (COCO)", "ab4f76a2-d950-402e-b99c-05c6fd961e1f", 420, 40)
     wire(cam, "Image", coco, "Image")
     put(coco, "Threshold", GH_Number(0.4))
-    seg = add("Segment Objects", "bb4d94df-12de-42d3-a972-66f20726a90e", 700, 40)
-    wire(cam, "Image", seg, "Image")
-    wire(coco, "Detections", seg, "Detections")
-
-    prompt = add("Detect Objects (prompt)", "ab4f76a2-d950-402e-b99c-05c6fd961e1f", 980, 40)
+    prompt = add("Detect Objects (words)", "ab4f76a2-d950-402e-b99c-05c6fd961e1f", 700, 40)
     wire(cam, "Image", prompt, "Image")
-    put(prompt, "Prompt", GH_String(os.environ.get("DDU_LIVE_PROMPT", "wooden block")))
+    put(prompt, "Objects", GH_String(os.environ.get("DDU_LIVE_PROMPT", "wooden block")))
     put(prompt, "Threshold", GH_Number(0.02))
 
-    person = add("Detect Objects (person)", "ab4f76a2-d950-402e-b99c-05c6fd961e1f", 420, 380)
-    wire(cam, "Image", person, "Image")
-    put(person, "Classes", GH_String("person"))
-    pose = add("Estimate Human Pose", "e6d98cd3-e58d-40e0-b999-2bc4e551c41c", 700, 380)
+    pose = add("Estimate Human Pose", "e6d98cd3-e58d-40e0-b999-2bc4e551c41c", 420, 380)
     wire(cam, "Image", pose, "Image")
-    wire(person, "Detections", pose, "Detections")
     put(pose, "Hands", GH_Boolean(True))
 
     depth = add("Estimate Depth", "b6578b95-8bf5-41c5-9d48-bf28256a0f02", 980, 380)
     wire(cam, "Image", depth, "Image")
-
-    if os.environ.get("DDU_LIVE_MATCH", "1") == "1" and os.path.isfile(REFERENCE):
-        ref = add("Load Image (reference)", "58b918fe-e52f-435c-9ed8-452f3d91a897", 60, 420)
-        put(ref, "File", GH_String(REFERENCE))
-        match = add("Match Features", "d8aa1ad3-09c9-4824-a432-55424c6e85f4", 1260, 40)
-        wire(cam, "Image", match, "Image")
-        wire(ref, "Image", match, "Reference")
 
     log(f"{len(comps)} components placed")
     try:

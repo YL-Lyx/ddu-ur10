@@ -3,44 +3,52 @@ using DDU.UR10.Vision.Geometry;
 
 namespace DDU.UR10.Vision.Calibration;
 
-/// <summary>The viewing poses for a calibration, as look_around.py: around a look pose, shifts along the base X and Y,
-/// tilts about the base X and Y and turns about the base Z (all with the TCP in place), and one view higher up. Never lower
-/// than the look pose. Ends where it began.</summary>
+/// <summary>
+/// The viewing poses for a board calibration around a look pose (TCP over the board, board in the picture). Each view
+/// turns about the line of sight, tilts with the TCP in place and shifts towards the side it tilts away from, so the
+/// camera looks back at the board from all sides; some views are higher. Hand-eye calibration needs exactly this:
+/// rotations about different axes, and different distances for the focal length. Never lower than the look pose.
+/// </summary>
 public static class CalibrationPoses
 {
-    /// <param name="look">TCP pose the views are taken around, metres.</param>
-    /// <param name="shift">Sideways shift, metres (20 mm in look_around.py).</param>
-    /// <param name="tilt">Tilt angle, radians (8 degrees).</param>
-    /// <param name="turn">Turn about the vertical, radians (12 degrees).</param>
-    /// <param name="rise">Height of the view above, metres (50 mm).</param>
-    public static IReadOnlyList<(string Name, Pose Pose)> Create(in Pose look, double shift, double tilt, double turn, double rise)
+    /// <param name="look">TCP pose with the board in the middle of the picture, metres.</param>
+    /// <param name="count">Number of views, the look pose first.</param>
+    /// <param name="tilt">Largest tilt of the line of sight, radians; turns about it go to 1.5 times this.</param>
+    /// <param name="shift">Largest sideways shift, metres.</param>
+    /// <param name="rise">Largest height above the look pose, metres.</param>
+    public static IReadOnlyList<Pose> Create(in Pose look, int count, double tilt, double shift, double rise)
     {
         var tip = look.Origin();
-        var l = look;
-        Pose Moved(V3 move, V3? axis = null, double angle = 0)
+        var rot = look.RotationOnly();
+        var axis = look.AxisZ();
+        var views = new List<(double Angle, Pose Pose)>();
+        for (int i = 1; i < count; i++)
         {
-            var r = axis is V3 a ? PoseMath.Rotation(a, angle) : Pose.Identity;
-            return (r * l.RotationOnly()).WithOrigin(tip + move);
+            double phi = i * 2.399963229728653;                       // golden angle: directions spread evenly
+            double a = 0.35 + 0.65 * Halton(i, 2);                      // how far out, 0.35 to 1
+            double h = Halton(i, 3);                                    // how high, 0 to 1
+            double t = 2 * Halton(i, 5) - 1;                            // turn, -1 to 1
+            var dir = new V3(Math.Cos(phi), Math.Sin(phi), 0);
+            var tiltAxis = new V3(-dir.Y, dir.X, 0);                    // tilting about it moves the view towards -dir
+            var r = PoseMath.Rotation(tiltAxis, a * tilt) * PoseMath.Rotation(axis, t * 1.5 * tilt) * rot;
+            var origin = tip + dir * (a * shift) + V3.UnitZ * (h * rise);
+            views.Add((Math.Atan2(dir.Y, dir.X), r.WithOrigin(origin)));
         }
-        var list = new List<(string, Pose)>
-        {
-            ("start", Moved(V3.Zero)),
-            ("x+", Moved(new V3(shift, 0, 0))),
-            ("x-", Moved(new V3(-shift, 0, 0))),
-            ("y+", Moved(new V3(0, shift, 0))),
-            ("y-", Moved(new V3(0, -shift, 0))),
-            ("centre", Moved(V3.Zero)),
-            ("tx+", Moved(V3.Zero, V3.UnitX, tilt)),
-            ("tx-", Moved(V3.Zero, V3.UnitX, -tilt)),
-            ("ty+", Moved(V3.Zero, V3.UnitY, tilt)),
-            ("ty-", Moved(V3.Zero, V3.UnitY, -tilt)),
-            ("rz+", Moved(V3.Zero, V3.UnitZ, turn)),
-            ("rz-", Moved(V3.Zero, V3.UnitZ, -turn)),
-            ("centre", Moved(V3.Zero)),
-            ("up", Moved(new V3(0, 0, rise))),
-            ("end", Moved(V3.Zero)),
-        };
+        // Around the board in order, so the arm moves a short way between views.
+        var list = new List<Pose> { look };
+        list.AddRange(views.OrderBy(v => v.Angle).Select(v => v.Pose));
         return list;
+    }
+
+    static double Halton(int index, int b)
+    {
+        double f = 1, r = 0;
+        for (int i = index; i > 0; i /= b)
+        {
+            f /= b;
+            r += f * (i % b);
+        }
+        return r;
     }
 }
 

@@ -27,12 +27,12 @@ public sealed class LocateObjectsComponent : GH_Component
 
     public override Guid ComponentGuid => new("ee36098c-a88b-4804-aa1a-109659d7d2d3");
     public override GH_Exposure Exposure => GH_Exposure.primary;
-    protected override Bitmap Icon => VisionIcons.Get("L", VisionIcons.Vision3D);
+    protected override Bitmap Icon => VisionIcons.LocateObjects;
 
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
         p.AddGenericParameter("Detections", "Detections", "Detection2D from one or more Images (each Image needs a camera pose).", GH_ParamAccess.list);
-        p.AddPlaneParameter("Work Plane", "Work Plane", "Optional: the surface the objects lie on (Z up), from Measure Work Plane.", GH_ParamAccess.item);
+        p.AddPlaneParameter("Work Plane", "Work Plane", "Optional: the surface the objects lie on (Z up): the Surface from Measure Work Surface, or any plane.", GH_ParamAccess.item);
         p.AddNumberParameter("Height", "Height", "Object height above the Work Plane, document units: its top face is located, the pose sits at half height. 0 for flat objects.", GH_ParamAccess.item, 0);
         p[1].Optional = true;
     }
@@ -51,7 +51,7 @@ public sealed class LocateObjectsComponent : GH_Component
         Menu_AppendSeparator(menu);
         Menu_AppendItem(menu, "Method: automatic", (_, _) => Set(null), true, _force is null);
         foreach (var m in Enum.GetValues<DepthMethod>())
-            Menu_AppendItem(menu, "Method: " + Name(m), (_, _) => Set(m), true, _force == m);
+            Menu_AppendItem(menu, "Method: " + MethodName(m), (_, _) => Set(m), true, _force == m);
     }
 
     void Set(DepthMethod? m)
@@ -61,7 +61,7 @@ public sealed class LocateObjectsComponent : GH_Component
         ExpireSolution(true);
     }
 
-    internal static string Name(DepthMethod m) => m switch
+    internal static string MethodName(DepthMethod m) => m switch
     {
         DepthMethod.MultiView => "multi-view",
         _ => m.ToString().ToLowerInvariant(),
@@ -97,9 +97,9 @@ public sealed class LocateObjectsComponent : GH_Component
         if (r.Method == DepthMethod.Estimated) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "Estimated depth has a scale error of several percent: not for grasping.");
         da.SetDataList(0, r.Detections.Select(d => new GH_Detection3D(d)));
         da.SetDataList(1, r.Detections.Select(d => Geo.ToPoint(d.Pose.Origin(), u)));
-        if (r.Method is DepthMethod m) da.SetData(2, Name(m));
+        if (r.Method is DepthMethod m) da.SetData(2, MethodName(m));
         da.SetData(3, r.Status);
-        Message = r.Method is DepthMethod mm ? Name(mm) + (_force is null ? "" : " (forced)") : "no depth";
+        Message = r.Method is DepthMethod mm ? MethodName(mm) + (_force is null ? "" : " (forced)") : "no depth";
     }
 }
 
@@ -115,7 +115,7 @@ public sealed class EstimateObjectPoseComponent : GH_Component
 
     public override Guid ComponentGuid => new("0861e2eb-cc3d-4953-82a0-dda20bcb3df0");
     public override GH_Exposure Exposure => GH_Exposure.primary;
-    protected override Bitmap Icon => VisionIcons.Get("6D", VisionIcons.Vision3D);
+    protected override Bitmap Icon => VisionIcons.ObjectPose;
 
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
@@ -297,7 +297,7 @@ public sealed class PlanGraspComponent : GH_Component
 
     public override Guid ComponentGuid => new("63dd7b29-6e86-4d26-a541-f7c279679e36");
     public override GH_Exposure Exposure => GH_Exposure.primary;
-    protected override Bitmap Icon => VisionIcons.Get("G", VisionIcons.Vision3D);
+    protected override Bitmap Icon => VisionIcons.PlanGrasp;
 
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
@@ -336,103 +336,5 @@ public sealed class PlanGraspComponent : GH_Component
         da.SetData(3, string.Create(CultureInfo.InvariantCulture, $"grasp at ({g.X * 1000:0.0}, {g.Y * 1000:0.0}, {g.Z * 1000:0.0}) mm"));
         if (g.AxisZ().Z > -0.2)
             AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "The TCP's Z does not point down at the grasp: check the taught grasp's orientation.");
-    }
-}
-
-/// <summary>Deconstruct Detection3D.</summary>
-public sealed class DeconstructDetection3DComponent : GH_Component
-{
-    public DeconstructDetection3DComponent()
-        : base("Deconstruct Detection3D", "DeDet3D", "The parts of a Detection3D as Rhino and GH types.", DDU_UR10Info.Tab, "Vision 3D")
-    { }
-
-    public override Guid ComponentGuid => new("8e51b07c-2a63-418a-a6d0-ec05085c3b60");
-    public override GH_Exposure Exposure => GH_Exposure.secondary;
-    protected override Bitmap Icon => VisionIcons.Get("De", VisionIcons.Vision3D);
-
-    protected override void RegisterInputParams(GH_InputParamManager p) =>
-        p.AddGenericParameter("Detection", "Detection", "A Detection3D.", GH_ParamAccess.item);
-
-    protected override void RegisterOutputParams(GH_OutputParamManager p)
-    {
-        p.AddTextParameter("Class", "Class", "Class name or prompt.", GH_ParamAccess.item);
-        p.AddNumberParameter("Score", "Score", "Confidence 0 to 1.", GH_ParamAccess.item);
-        p.AddPlaneParameter("Pose", "Pose", "Object pose.", GH_ParamAccess.item);
-        p.AddBoxParameter("Box", "Box", "Object box (height 0 when not known).", GH_ParamAccess.item);
-        p.AddTextParameter("Method", "Method", "measured, plane, multi-view or estimated.", GH_ParamAccess.item);
-        p.AddGenericParameter("Detection2D", "Detection2D", "The 2D result it came from.", GH_ParamAccess.item);
-    }
-
-    protected override void SolveInstance(IGH_DataAccess da)
-    {
-        object? o = null;
-        if (!da.GetData(0, ref o)) return;
-        var d = Geo.Unwrap<Detection3D>(o);
-        if (d is null) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Detection expects a Detection3D."); return; }
-        double u = PoseConvert.UnitsPerMetre;
-        da.SetData(0, d.Class);
-        da.SetData(1, d.Score);
-        da.SetData(2, PoseConvert.ToPlane(d.Pose, u));
-        da.SetData(3, Geo.BoxOf(d, u));
-        da.SetData(4, LocateObjectsComponent.Name(d.Method));
-        if (d.Source is not null) da.SetData(5, new GH_Detection2D(d.Source));
-    }
-}
-
-/// <summary>Deconstruct Detection2D.</summary>
-public sealed class DeconstructDetection2DComponent : GH_Component
-{
-    public DeconstructDetection2DComponent()
-        : base("Deconstruct Detection2D", "DeDet2D",
-            "The parts of a Detection2D. Pixel geometry lies on World XY in pixel units: x right, y down (as in the picture).",
-            DDU_UR10Info.Tab, "Vision 2D")
-    { }
-
-    public override Guid ComponentGuid => new("aa422c02-1dba-4dce-ad76-8fbd561d2e24");
-    public override GH_Exposure Exposure => GH_Exposure.secondary;
-    protected override Bitmap Icon => VisionIcons.Get("De", VisionIcons.Vision2D);
-
-    protected override void RegisterInputParams(GH_InputParamManager p) =>
-        p.AddGenericParameter("Detection", "Detection", "A Detection2D.", GH_ParamAccess.item);
-
-    protected override void RegisterOutputParams(GH_OutputParamManager p)
-    {
-        p.AddTextParameter("Class", "Class", "Class name or prompt.", GH_ParamAccess.item);
-        p.AddNumberParameter("Score", "Score", "Confidence 0 to 1.", GH_ParamAccess.item);
-        p.AddCurveParameter("Box", "Box", "The rotated box, pixels.", GH_ParamAccess.item);
-        p.AddGenericParameter("Mask", "Mask", "The mask as a Bitmap the size of the picture (white = object). Empty without a mask.", GH_ParamAccess.item);
-        p.AddCurveParameter("Outline", "Outline", "The mask's outline, pixels. Empty without a mask.", GH_ParamAccess.item);
-        p.AddPointParameter("Keypoints", "Keypoints", "Keypoints, pixels.", GH_ParamAccess.list);
-        p.AddTextParameter("Names", "Names", "Keypoint names, same order.", GH_ParamAccess.list);
-        p.AddGenericParameter("Image", "Image", "The Image it was found in.", GH_ParamAccess.item);
-    }
-
-    protected override void SolveInstance(IGH_DataAccess da)
-    {
-        object? o = null;
-        if (!da.GetData(0, ref o)) return;
-        var d = Geo.Unwrap<Detection2D>(o);
-        if (d is null) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Detection expects a Detection2D."); return; }
-        da.SetData(0, d.Class);
-        da.SetData(1, d.Score);
-        var corners = d.Box.Corners().Select(c => new Point3d(c.X, c.Y, 0)).ToList();
-        corners.Add(corners[0]);
-        da.SetData(2, new PolylineCurve(corners));
-        if (d.Mask is { } m && d.Image is { } img)
-        {
-            var bmp = new Bitmap(img.Width, img.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
-            using (var g = Graphics.FromImage(bmp)) g.Clear(Color.Black);
-            foreach (var (x, y) in m.Pixels())
-                if (x >= 0 && y >= 0 && x < bmp.Width && y < bmp.Height) bmp.SetPixel(x, y, Color.White);
-            da.SetData(3, bmp);
-        }
-        if (d.Mask is { } mask)
-        {
-            var outline = mask.Outline(400).Select(p => new Point3d(p.X, p.Y, 0)).ToList();
-            if (outline.Count > 2) { outline.Add(outline[0]); da.SetData(4, new PolylineCurve(outline)); }
-        }
-        da.SetDataList(5, d.Keypoints.Select(k => new Point3d(k.X, k.Y, 0)));
-        da.SetDataList(6, d.Keypoints.Select(k => k.Name));
-        if (d.Image is not null) da.SetData(7, new GH_CameraImage(d.Image));
     }
 }

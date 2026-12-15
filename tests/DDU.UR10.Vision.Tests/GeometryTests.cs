@@ -218,18 +218,6 @@ public static class GeometryTests
     }
 
     [Test]
-    public static void CalibrationPosesKeepTheTip()
-    {
-        var poses = CalibrationPoses.Create(GingerLookTcp, 0.02, 8 * Math.PI / 180, 12 * Math.PI / 180, 0.05);
-        Assert.Equal(15, poses.Count, "views");
-        var tip = GingerLookTcp.Origin();
-        Assert.Near(0, (poses[6].Pose.Origin() - tip).Length, 1e-12, "tilt about the tip");
-        Assert.Near(8 * Math.PI / 180, poses[6].Pose.AngleTo(GingerLookTcp), 1e-9, "tilt angle");
-        Assert.Near(0.05, poses[13].Pose.Z - tip.Z, 1e-12, "up");
-        Assert.True(poses.All(p => p.Pose.Z >= tip.Z - 1e-12), "never lower");
-    }
-
-    [Test]
     public static void GraspFollowsTheObject()
     {
         var obj = PoseMath.Rotation(V3.UnitZ, 0.3).WithOrigin(new V3(0.1, -0.7, -0.2));
@@ -240,70 +228,5 @@ public static class GeometryTests
         Assert.Near(0, (moved.ApplyBack(grasp.Origin()) - obj.ApplyBack(tcp.Origin())).Length, 1e-12, "same place on the object");
         Assert.Near(0.06, pre.Z - grasp.Z, 1e-6, "pre-grasp above (tool Z points down)");
         Assert.Near(0.08, back.Z - grasp.Z, 1e-6, "retreat above");
-    }
-
-    [Test]
-    public static void SolverRecoversGingerCalibration()
-    {
-        // Synthetic: points on a table with a block, seen from the 15 calibration poses, 0.3 px noise.
-        var truthHandEye = Pose.Translation(0, 0, 0.1875) * GingerCameraInTcp;
-        var info = CameraInfo.GingerPhone;
-        var tcps = CalibrationPoses.Create(GingerLookTcp, 0.02, 8 * Math.PI / 180, 12 * Math.PI / 180, 0.05)
-            .Where(p => p.Name != "end").Select(p => p.Pose).ToList();
-        var flanges = tcps.Select(t => t * Pose.Translation(0, 0, -0.1875)).ToList();
-        var rng = new Random(7);
-        var pts = new List<V3>();
-        for (int i = 0; i < 400; i++)
-        {
-            double x = -0.06 + (rng.NextDouble() - 0.5) * 0.22, y = -0.77 + (rng.NextDouble() - 0.5) * 0.36;
-            double z = Math.Abs(x + 0.05) < 0.03 && Math.Abs(y + 0.77) < 0.03 ? -0.2355 + 0.05 : -0.2355;
-            pts.Add(new V3(x, y, z));
-        }
-        double Noise() => (rng.NextDouble() + rng.NextDouble() + rng.NextDouble() - 1.5) * 0.3;
-        var tracks = new List<(double X, double Y)?[]>();
-        foreach (var p in pts)
-        {
-            var row = new (double X, double Y)?[flanges.Count];
-            for (int v = 0; v < flanges.Count; v++)
-            {
-                var cam = flanges[v] * truthHandEye;
-                var q = info.Project(cam.ApplyBack(p));
-                if (q is { } uv && uv.U > 0 && uv.V > 0 && uv.U < 539 && uv.V < 959) row[v] = (uv.U + Noise(), uv.V + Noise());
-            }
-            tracks.Add(row);
-        }
-        // a few gross outliers
-        for (int i = 0; i < 10; i++) if (tracks[i][3] is { } o) tracks[i][3] = (o.X + 40, o.Y - 25);
-        var result = ViewSolver.Solve(tracks, flanges, 540, 960);
-        Assert.Near(info.Fx, result.Info.Fx, 3, "focal length");
-        Assert.Near(info.Cx, result.Info.Cx, 3, "cx");
-        Assert.Near(info.Cy, result.Info.Cy, 3, "cy");
-        Assert.Near(0, (result.HandEye.Origin() - truthHandEye.Origin()).Length, 0.002, "camera position (m)");
-        Assert.Near(0, result.HandEye.AngleTo(truthHandEye), 0.2 * Math.PI / 180, "camera turn");
-        Assert.True(result.MedianPx < 0.5, $"error {result.MedianPx}");
-    }
-    [Test]
-    public static void HomographyRejectsOutliers()
-    {
-        double[] h = [1.05, 0.08, 12, -0.06, 0.97, -20, 0.0001, -0.00005, 1];
-        var rng = new Random(3);
-        var a = new List<(double X, double Y)>();
-        var b = new List<(double X, double Y)>();
-        for (int i = 0; i < 300; i++)
-        {
-            double x = rng.NextDouble() * 540, y = rng.NextDouble() * 960;
-            double w = h[6] * x + h[7] * y + h[8];
-            double u = (h[0] * x + h[1] * y + h[2]) / w, v = (h[3] * x + h[4] * y + h[5]) / w;
-            bool outlier = i % 4 == 0;
-            a.Add((x, y));
-            b.Add(outlier ? (rng.NextDouble() * 540, rng.NextDouble() * 960) : (u + rng.NextDouble() - 0.5, v + rng.NextDouble() - 0.5));
-        }
-        var inl = Homography.Inliers(a, b, 5);
-        int good = Enumerable.Range(0, 300).Count(i => inl[i] && i % 4 != 0);
-        int bad = Enumerable.Range(0, 300).Count(i => inl[i] && i % 4 == 0);
-        Assert.True(good >= 220, $"inliers kept: {good} of 225");
-        Assert.True(bad <= 2, $"outliers kept: {bad}");
-        var tracks = TrackBuilder.Build(a, [Enumerable.Range(0, 300).Select(i => (i, b[i].X, b[i].Y)).ToList()], 5, 2);
-        Assert.Equal(good + bad, tracks.Count, "tracks");
     }
 }

@@ -23,15 +23,14 @@ public sealed class CreateCameraToolComponent : GH_Component
 
     public override Guid ComponentGuid => new("ae2d385f-f8a9-401e-9d68-530ef5ffc017");
     public override GH_Exposure Exposure => GH_Exposure.secondary;
-    protected override Bitmap Icon => VisionIcons.Get("T", VisionIcons.Camera);
+    protected override Bitmap Icon => VisionIcons.CameraTool;
 
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
-        p.AddPlaneParameter("Hand-Eye", "Hand-Eye", "Camera pose in the flange frame (from Calibrate Camera).", GH_ParamAccess.item);
-        p.AddGenericParameter("Camera Info", "Camera Info", "Optional: intrinsics, to draw the field of view.", GH_ParamAccess.item);
+        p.AddGenericParameter("Calibration", "Calibration", "The Calibration from Calibrate Camera (hand-eye and intrinsics).", GH_ParamAccess.item);
         p.AddGenericParameter("Tool", "Tool", "Optional: the gripper's Robots Tool; its mesh and weight are kept.", GH_ParamAccess.item);
         p.AddNumberParameter("Range", "Range", "Length of the drawn field of view, document units.", GH_ParamAccess.item, 300);
-        p[1].Optional = p[2].Optional = true;
+        p[1].Optional = true;
     }
 
     protected override void RegisterOutputParams(GH_OutputParamManager p)
@@ -42,15 +41,16 @@ public sealed class CreateCameraToolComponent : GH_Component
 
     protected override void SolveInstance(IGH_DataAccess da)
     {
-        Plane handEye = Plane.Unset;
-        if (!da.GetData(0, ref handEye) || !handEye.IsValid) return;
-        object? infoObj = null;
-        da.GetData(1, ref infoObj);
+        object? calObj = null;
+        if (!da.GetData(0, ref calObj)) return;
+        var cal = Geo.Calibration(calObj);
+        if (cal?.HandEye is not Pose he) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Calibration needs a hand-eye: calibrate with pictures taken from the robot."); return; }
         object? tool = null;
-        da.GetData(2, ref tool);
+        da.GetData(1, ref tool);
         double range = 300;
-        da.GetData(3, ref range);
-        var info = Geo.Unwrap<CameraInfo>(infoObj);
+        da.GetData(2, ref range);
+        var info = cal.Info;
+        var handEye = PoseConvert.ToPlane(he, PoseConvert.UnitsPerMetre);
 
         if (RobotsBridge.Current is { } bridge)
         {
@@ -68,7 +68,6 @@ public sealed class CreateCameraToolComponent : GH_Component
         }
         else AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "Robots 2.x is not installed: no Tool output. " + RobotsBridge.Status);
 
-        if (info is not null)
         {
             var corners = new[] { (0.0, 0.0), (info.Width - 1.0, 0.0), (info.Width - 1.0, info.Height - 1.0), (0.0, info.Height - 1.0) }
                 .Select(c => info.Ray(c.Item1, c.Item2)).Select(r => r * (range / r.Z))
@@ -89,13 +88,13 @@ public sealed class DeconstructImageComponent : GH_Component
 {
     public DeconstructImageComponent()
         : base("Deconstruct Image", "DeImage",
-            "The parts of an Image: colour Bitmap, depth (when the Image has some), Camera Info, time, joints, camera pose and stillness.",
+            "The parts of an Image: colour Bitmap, depth (when the Image has some), time, joints, camera pose and stillness.",
             DDU_UR10Info.Tab, "Camera")
     { }
 
     public override Guid ComponentGuid => new("dcca3e43-3343-45fa-9eab-0d4155d19a94");
     public override GH_Exposure Exposure => GH_Exposure.secondary;
-    protected override Bitmap Icon => VisionIcons.Get("De", VisionIcons.Camera);
+    protected override Bitmap Icon => VisionIcons.DeconstructImage;
 
     protected override void RegisterInputParams(GH_InputParamManager p) =>
         p.AddGenericParameter("Image", "Image", "An Image from a camera component.", GH_ParamAccess.item);
@@ -105,7 +104,6 @@ public sealed class DeconstructImageComponent : GH_Component
         p.AddGenericParameter("Bitmap", "Bitmap", "The colour picture as a System.Drawing.Bitmap.", GH_ParamAccess.item);
         p.AddGenericParameter("Depth", "Depth", "The depth as a colour-coded Bitmap (near = warm). Empty without depth.", GH_ParamAccess.item);
         p.AddGenericParameter("Points", "Points", "The depth as a PointCloud in Rhino world, with the picture's colours. Empty without depth.", GH_ParamAccess.item);
-        p.AddGenericParameter("Camera Info", "Camera Info", "Intrinsics carried by the Image (empty when not known).", GH_ParamAccess.item);
         p.AddTextParameter("Time", "Time", "Capture time (local).", GH_ParamAccess.item);
         p.AddNumberParameter("Joints", "Joints", "Joint angles at the capture time, radians.", GH_ParamAccess.list);
         p.AddPlaneParameter("Pose", "Pose", "Camera pose at the capture time (Z = line of sight, X = image right).", GH_ParamAccess.item);
@@ -126,11 +124,10 @@ public sealed class DeconstructImageComponent : GH_Component
             da.SetData(2, DepthCloud(image, depth, units, 160_000));
             Message = depth.Measured ? "measured" : "estimated";
         }
-        if (image.Info is { } info) da.SetData(3, new GH_CameraInfo(info));
-        da.SetData(4, Core.Time.MonoClock.ToUtc(image.Frame.Captured).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture));
-        if (image.Joints is { } q) da.SetDataList(5, q);
-        if (image.Camera is Pose cam) da.SetData(6, PoseConvert.ToPlane(cam, units));
-        if (image.Still is bool still) da.SetData(7, still);
+        da.SetData(3, Core.Time.MonoClock.ToUtc(image.Frame.Captured).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture));
+        if (image.Joints is { } q) da.SetDataList(4, q);
+        if (image.Camera is Pose cam) da.SetData(5, PoseConvert.ToPlane(cam, units));
+        if (image.Still is bool still) da.SetData(6, still);
     }
 
     /// <summary>The depth as a coloured point cloud in Rhino world (at most about <paramref name="maxPoints"/> points).</summary>
@@ -161,20 +158,20 @@ public sealed class LoadImageComponent : GH_Component
 
     public LoadImageComponent()
         : base("Load Image", "LoadImg",
-            "A JPEG or PNG file as an Image, for working without a live camera. Give the camera Pose (and Camera Info) to use it " +
+            "A JPEG or PNG file as an Image, for working without a live camera. Give the camera Pose and the Calibration to use it " +
             "with the 3D components.",
             DDU_UR10Info.Tab, "Camera")
     { }
 
     public override Guid ComponentGuid => new("58b918fe-e52f-435c-9ed8-452f3d91a897");
     public override GH_Exposure Exposure => GH_Exposure.secondary;
-    protected override Bitmap Icon => VisionIcons.Get("F", VisionIcons.Camera);
+    protected override Bitmap Icon => VisionIcons.LoadImage;
 
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
         p.AddTextParameter("File", "File", "Path of a JPEG or PNG file.", GH_ParamAccess.item);
         p.AddPlaneParameter("Pose", "Pose", "Optional camera pose when the picture was taken (Z = line of sight, X = image right), Rhino world.", GH_ParamAccess.item);
-        p.AddGenericParameter("Camera Info", "Camera Info", "Optional intrinsics (from Calibrate Camera).", GH_ParamAccess.item);
+        p.AddGenericParameter("Calibration", "Calibration", "Optional: the Calibration from Calibrate Camera, for the intrinsics.", GH_ParamAccess.item);
         p[1].Optional = p[2].Optional = true;
     }
 
@@ -188,9 +185,9 @@ public sealed class LoadImageComponent : GH_Component
         if (!File.Exists(path)) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "File not found: " + path); return; }
         Plane pose = Plane.Unset;
         bool hasPose = da.GetData(1, ref pose) && pose.IsValid;
-        object? infoObj = null;
-        da.GetData(2, ref infoObj);
-        var info = Geo.Unwrap<CameraInfo>(infoObj);
+        object? calObj = null;
+        da.GetData(2, ref calObj);
+        var info = Geo.Calibration(calObj)?.Info;
         var time = File.GetLastWriteTimeUtc(path);
         if (!_cache.TryGetValue(path, out var c) || c.Time != time)
         {

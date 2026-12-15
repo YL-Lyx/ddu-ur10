@@ -135,7 +135,7 @@ public static class OnnxHost
 /// DirectML.dll) come from its own folder, whatever other plugins loaded; everything else (the framework) is shared. The
 /// adapter's methods use only framework types, so they bind across the contexts.
 /// </summary>
-sealed class AdapterContext(string folder) : System.Runtime.Loader.AssemblyLoadContext("DDU.UR10.Vision.Onnx", isCollectible: false)
+sealed class AdapterContext(string folder, string name = "DDU.UR10.Vision.Onnx") : System.Runtime.Loader.AssemblyLoadContext(name, isCollectible: false)
 {
     protected override Assembly? Load(AssemblyName name)
     {

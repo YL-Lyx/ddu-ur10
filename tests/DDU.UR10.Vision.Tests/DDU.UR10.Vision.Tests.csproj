@@ -12,5 +12,6 @@
     <ProjectReference Include="..\DDU.UR10.TestKit\DDU.UR10.TestKit.csproj" />
     <!-- Built first; the tests load it at run time from artifacts\vision\<Configuration>, as the plugin does. -->
     <ProjectReference Include="..\..\src\DDU.UR10.Vision.Onnx\DDU.UR10.Vision.Onnx.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\DDU.UR10.Vision.OpenCv\DDU.UR10.Vision.OpenCv.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

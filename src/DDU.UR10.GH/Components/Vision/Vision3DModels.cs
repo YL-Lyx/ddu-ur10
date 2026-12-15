@@ -8,6 +8,9 @@ using DDU.UR10.Vision.Inference;
 using DDU.UR10.Vision.Perception;
 using Grasshopper.Kernel;
 using Rhino.Geometry;
+using DDU.UR10.Vision.Calibration;
+using GH_IO.Serialization;
+using Grasshopper.Kernel.Types;
 
 namespace DDU.UR10.GH.Components.Vision;
 
@@ -25,12 +28,12 @@ public sealed class EstimateDepthComponent : ModelComponent
 
     public override Guid ComponentGuid => new("b6578b95-8bf5-41c5-9d48-bf28256a0f02");
     public override GH_Exposure Exposure => GH_Exposure.primary;
-    protected override Bitmap Icon => VisionIcons.Get("Z", VisionIcons.Vision3D);
+    protected override Bitmap Icon => VisionIcons.EstimateDepth;
 
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
         p.AddGenericParameter("Image", "Image", "An Image with a camera pose (from a camera component with a Session, or Load Image with a Pose).", GH_ParamAccess.item);
-        p.AddPlaneParameter("Work Plane", "Work Plane", "Optional: a surface in view (the table, Z up), from Measure Work Plane: corrects the scale.", GH_ParamAccess.item);
+        p.AddPlaneParameter("Work Plane", "Work Plane", "Optional: a surface in view (the table, Z up), the Surface from Measure Work Surface: corrects the scale.", GH_ParamAccess.item);
         p[1].Optional = true;
     }
 
@@ -114,5 +117,103 @@ public sealed class EstimateDepthComponent : ModelComponent
     {
         if (reader.ItemExists("Tiled")) Tiled = reader.GetBoolean("Tiled");
         return base.Read(reader);
+    }
+}
+
+/// <summary>Reconstruct Scene: a point cloud from several posed Images.</summary>
+public sealed class ReconstructSceneComponent : ModelComponent
+{
+    public ReconstructSceneComponent()
+        : base("Reconstruct Scene", "Scene",
+            "3D reconstruction from several Images taken from different arm poses. With measured depth the depth is fused. " +
+            "Without, matched features are triangulated with the arm's poses (exact), each Image's model depth (Depth Anything 3 " +
+            "Base) is scaled to them, and the depths are fused. Needs texture and views that overlap.",
+            "Vision 3D")
+    { }
+
+    public override Guid ComponentGuid => new("4b96a98f-f3ed-42bf-8e0a-eac682de16f3");
+    public override GH_Exposure Exposure => GH_Exposure.primary;
+    protected override Bitmap Icon => VisionIcons.ReconstructScene;
+
+    protected override void RegisterInputParams(GH_InputParamManager p)
+    {
+        p.AddGenericParameter("Images", "Images", "Two or more Images from different arm poses, each with its camera pose.", GH_ParamAccess.list);
+        p.AddNumberParameter("Spacing", "Spacing", "Point spacing, mm.", GH_ParamAccess.item, 4);
+    }
+
+    protected override void RegisterOutputParams(GH_OutputParamManager p)
+    {
+        p.AddGenericParameter("Points", "Points", "PointCloud in Rhino world, coloured.", GH_ParamAccess.item);
+        p.AddPointParameter("Anchors", "Anchors", "The triangulated feature points (exact, sparse) the model depth was scaled to.", GH_ParamAccess.list);
+        p.AddTextParameter("Method", "Method", "measured, or multi-view + estimated.", GH_ParamAccess.item);
+        p.AddTextParameter("Status", "Status", "Points, scales, time.", GH_ParamAccess.item);
+    }
+
+    protected override void SolveInstance(IGH_DataAccess da)
+    {
+        var raw = new List<object>();
+        da.GetDataList(0, raw);
+        var images = raw.Select(Geo.Image).Where(i => i is not null).Cast<CameraImage>().ToList();
+        double spacingMm = 4;
+        da.GetData(1, ref spacingMm);
+        if (images.Count == 0) return;
+        if (images.Any(i => i.Camera is null)) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Every Image needs its camera pose (Phone Camera with Session and Hand-Eye, or Load Image with Pose)."); return; }
+        double spacing = Math.Max(0.5, spacingMm) / 1000;
+        double u = PoseConvert.UnitsPerMetre;
+        bool measured = images.All(i => i.Depth is { Measured: true });
+        if (measured)
+        {
+            var fused = SceneBuilder.Fuse(images.Select(i => (i, i.Depth!)).ToList(), spacing, 1);
+            da.SetData(0, Cloud(fused, u));
+            da.SetData(2, "measured");
+            da.SetData(3, $"{fused.Count} points from {images.Count} depth Images");
+            Message = "measured";
+            return;
+        }
+        if (images.Count < 2) { AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Without measured depth Reconstruct Scene needs two or more Images from different arm poses."); return; }
+        string key = string.Join(";", images.Select(Models.KeyOf)) + "|" + spacingMm.ToString(CultureInfo.InvariantCulture);
+        if (!Compute(da, key, [Models.Aliked, Models.LightGlue, Models.DepthBase], cancel =>
+        {
+            var ex = ModelRuntime.Get(this, Models.Aliked, FeatureMatcher.ExtractorFile);
+            var lg = ModelRuntime.Get(this, Models.LightGlue, FeatureMatcher.MatcherFile);
+            var depthModel = ModelRuntime.Get(this, Models.DepthBase, "model_fp16.onnx");
+            var rgbs = images.Select(RgbImage.Of).ToList();
+            var feats = images.Select((im, k) => FeatureMatcher.Extract(ex, im.Frame, rgbs[k])).ToList();
+            var anchors = new List<SceneBuilder.Triangulated>();
+            for (int a = 0; a < images.Count; a++)
+                for (int b = a + 1; b < images.Count; b++)
+                {
+                    if (images.Count > 8 && b - a > 2) continue;
+                    cancel.ThrowIfCancellationRequested();
+                    var m = FeatureMatcher.Match(lg, feats[a], feats[b]);
+                    anchors.AddRange(SceneBuilder.Triangulate(images[a], a, images[b], b, m.Select(x => (feats[a].Points[x.A], feats[b].Points[x.B]))));
+                }
+            var views = new List<(CameraImage, DepthImage)>();
+            var notes = new List<string>();
+            for (int k = 0; k < images.Count; k++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                var rel = DepthEstimator.Estimate(depthModel, rgbs[k], images[k].InfoOrGuess, metric: false, cancel);
+                var (scale, n, spread) = SceneBuilder.ScaleOf(images[k], k, rel, anchors);
+                if (double.IsNaN(scale)) { notes.Add($"Image {k + 1}: only {n} anchors, left out"); continue; }
+                notes.Add(string.Create(CultureInfo.InvariantCulture, $"Image {k + 1}: {n} anchors, spread {spread * 100:0}%"));
+                views.Add((images[k], rel.Scaled(scale, "Depth Anything 3 Base, scaled to triangulated features")));
+            }
+            var fused = SceneBuilder.Fuse(views, spacing, Math.Min(2, views.Count), cancel: cancel);
+            return (fused, anchors, notes);
+        }, out var r) && r.fused is null) return;
+        if (r.fused is null) return;
+        da.SetData(0, Cloud(r.fused, u));
+        da.SetDataList(1, r.anchors.Select(t => Geo.ToPoint(t.P, u)));
+        da.SetData(2, "multi-view + estimated");
+        da.SetData(3, $"{r.fused.Count} points, {r.anchors.Count} anchors; " + string.Join("; ", r.notes));
+        if (r.fused.Count == 0) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "No points: the Images may not overlap or the scene has too little texture.");
+    }
+
+    static PointCloud Cloud(List<ScenePoint> points, double u)
+    {
+        var pc = new PointCloud();
+        foreach (var p in points) pc.Add(Geo.ToPoint(p.P, u), Color.FromArgb(p.R, p.G, p.B));
+        return pc;
     }
 }

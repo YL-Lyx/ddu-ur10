@@ -294,6 +294,7 @@ public abstract class ModelComponent : GH_Component
             Attributes?.ExpireLayout();
             Grasshopper.Instances.ActiveCanvas?.Invalidate();
         }, true, ShowFace);
+        if (!UsesModels) return;
         Menu_AppendItem(menu, "Models...", (_, _) => ModelWindow.Open(Needed?.Id));
         Menu_AppendItem(menu, "Use the GPU", (_, _) =>
         {
@@ -302,6 +303,9 @@ public abstract class ModelComponent : GH_Component
             Recompute();
         }, true, ModelRuntime.PreferGpu);
     }
+
+    /// <summary>False for components that run in the background without a model (the calibration): no model menu items.</summary>
+    protected virtual bool UsesModels => true;
 
     public override bool Write(GH_IO.Serialization.GH_IWriter writer)
     {

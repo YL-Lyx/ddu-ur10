@@ -38,24 +38,31 @@ public sealed class GH_CameraImage : GH_Goo<CameraImage>
     }
 }
 
-/// <summary>Grasshopper wrapper for the live camera hub, for components that take pictures on their own.</summary>
-public sealed class GH_CameraHub : GH_Goo<CameraHub>
+/// <summary>Grasshopper wrapper for the live camera (hub, robot session and calibration), for components that take
+/// pictures on their own.</summary>
+public sealed class GH_LiveCamera : GH_Goo<LiveCamera>
 {
-    public GH_CameraHub() { }
+    public GH_LiveCamera() { }
 
-    public GH_CameraHub(CameraHub hub) : base(hub) { }
+    public GH_LiveCamera(LiveCamera camera) : base(camera) { }
 
     public override bool IsValid => Value is not null;
 
     public override string TypeName => "Camera";
 
-    public override string TypeDescription => "Live camera: latest picture, next picture, snapshot.";
+    public override string TypeDescription => "Live camera: next picture and snapshots, posed with the robot session and calibration.";
 
-    public override IGH_Goo Duplicate() => new GH_CameraHub(Value);
+    public override IGH_Goo Duplicate() => new GH_LiveCamera(Value);
 
-    public override string ToString() => Value is null ? "Null Camera"
-        : Value.IsLive ? string.Create(CultureInfo.InvariantCulture, $"Phone Camera (live, {Value.Fps:0} fps)")
-        : $"Phone Camera ({Value.Stage})";
+    public override string ToString()
+    {
+        if (Value is null) return "Null Camera";
+        var hub = Value.Hub;
+        string s = hub.IsLive ? string.Create(CultureInfo.InvariantCulture, $"Phone Camera (live, {hub.Fps:0} fps)") : $"Phone Camera ({hub.Stage})";
+        if (Value.History is not null) s += ", on the arm";
+        if (Value.Calibration is not null) s += ", calibrated";
+        return s;
+    }
 }
 
 /// <summary>Conversions between Core poses (metres) and Rhino planes (document units).</summary>

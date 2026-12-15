@@ -3,9 +3,11 @@
 
 Run inside Rhino 8 with the vision build loaded by Grasshopper:
     Rhino.exe /nosplash /runscript="_-RunPythonScript <this file>"   (quote the path if it has spaces)
-Builds a GH document on Ginger's saved look-pose picture (Load Image with the camera pose and Camera Info), runs the
+Builds a GH document on Ginger's saved look-pose picture (Load Image with the camera pose and Calibration), runs the
 model-free and model components, waits for the background model work, logs every component's message, warnings and
 outputs to rhino_smoke.log next to the saved definition, and saves the definition as vision_smoke.gh.
+Grasshopper loads the plugin from DDU_GHA_FOLDER (default: the vision worktree's build), set in this Rhino's memory
+only: the shared settings file keeps its value, and the old value is put back in memory right after loading.
 """
 import os
 import time
@@ -17,6 +19,7 @@ LOG = os.path.join(OUT, "rhino_smoke.log")
 HOME = os.path.expanduser("~")
 REFERENCE = os.path.join(HOME, ".phone_vision", "grasp", "reference.jpg")
 SKIER = os.environ.get("DDU_SMOKE_PERSON", "")
+GHA = os.environ.get("DDU_GHA_FOLDER", r"C:\dev\ddu-ur10-vision\artifacts\plugin\Debug")
 
 
 def log(s):
@@ -37,12 +40,29 @@ from Grasshopper.Kernel.Types import GH_String, GH_Number, GH_Plane, GH_Boolean,
 log("imports done")
 
 
+def load_grasshopper():
+    settings = Grasshopper.Instances.Settings
+    key = "Assemblies:Folders"
+    before = settings.GetValue(key, "")
+    settings.SetValue(key, GHA)
+    log(f"plugin folder in memory: {GHA} (file value {before})")
+    try:
+        gh = Grasshopper.Plugin.GH_RhinoScriptInterface()
+        gh.LoadEditor()
+        gh.ShowEditor()
+    finally:
+        settings.SetValue(key, before)
+        log(f"plugin folder in memory restored to {before}")
+    asm = Grasshopper.Instances.ComponentServer.FindAssemblyByObject(System.Guid("ab4f76a2-d950-402e-b99c-05c6fd961e1f"))
+    where = asm.Location if asm is not None else "not loaded"
+    log(f"DDU UR10 vision components from: {where}")
+    if not str(where).lower().startswith(GHA.lower()):
+        raise RuntimeError("wrong plugin build loaded: " + str(where))
+
+
 def main():
     Rhino.RhinoDoc.ActiveDoc.ModelUnitSystem = Rhino.UnitSystem.Millimeters
-
-    gh = Grasshopper.Plugin.GH_RhinoScriptInterface()
-    gh.LoadEditor()
-    gh.ShowEditor()
+    load_grasshopper()
     log("grasshopper loaded")
 
     srv = Grasshopper.Instances.ComponentServer
@@ -81,6 +101,7 @@ def main():
 
     def put(c, name, *goos):
         p = inp(c, name)
+        p.PersistentData.Clear()
         for g in goos:
             p.PersistentData.Append(g)
 
@@ -96,44 +117,41 @@ def main():
     # Ginger at the look pose (2026-12-11): camera pose and intrinsics from solve_views.py; table at z = -235.5 mm.
     camera = plane((-113.2892, -847.0437, 330.2283), (0.040012548, 0.978341698, 0.203092388), (0.997310431, -0.026611837, -0.06829139))
     info = "540 960 685.4307778746479 685.4307778746479 266.8507789394363 483.13515373793155 -0.009297989259648014 0 0 0 0 solve_views"
+    calibration = f"cal1|{info}|-|-|0|NaN|NaN|NaN|NaN|2026-12-11T00:00:00"
     table = Rhino.Geometry.Plane(Rhino.Geometry.Point3d(0, 0, -235.5), Rhino.Geometry.Vector3d.ZAxis)
 
     load = add("Load Image", "58b918fe-e52f-435c-9ed8-452f3d91a897", 0, 0)
     put(load, "File", GH_String(REFERENCE))
     put(load, "Pose", GH_Plane(camera))
-    put(load, "Camera Info", GH_String(info))
+    put(load, "Calibration", GH_String(calibration))
 
     decon = add("Deconstruct Image", "dcca3e43-3343-45fa-9eab-0d4155d19a94", 250, -200)
     wire(load, "Image", decon, "Image")
 
-    det = add("Detect Objects (prompt)", "ab4f76a2-d950-402e-b99c-05c6fd961e1f", 250, 0)
+    det = add("Detect Objects (words)", "ab4f76a2-d950-402e-b99c-05c6fd961e1f", 250, 0)
     wire(load, "Image", det, "Image")
-    put(det, "Prompt", GH_String("wooden block"))
+    put(det, "Objects", GH_String("wooden block"))
     put(det, "Threshold", GH_Number(0.02))
 
     coco = add("Detect Objects (COCO)", "ab4f76a2-d950-402e-b99c-05c6fd961e1f", 250, 200)
     wire(load, "Image", coco, "Image")
     put(coco, "Threshold", GH_Number(0.3))
 
-    seg = add("Segment Objects", "bb4d94df-12de-42d3-a972-66f20726a90e", 500, 0)
-    wire(load, "Image", seg, "Image")
-    wire(det, "Detections", seg, "Detections")
+    dd2 = add("Deconstruct Detection (2D)", "1f4c8a6e-2d3b-4e7a-9c05-6b8d2e4f7a13", 500, -200)
+    wire(det, "Detections", dd2, "Detection")
 
-    dd2 = add("Deconstruct Detection2D", "aa422c02-1dba-4dce-ad76-8fbd561d2e24", 750, -200)
-    wire(seg, "Detections", dd2, "Detection")
-
-    loc = add("Locate Objects", "ee36098c-a88b-4804-aa1a-109659d7d2d3", 750, 0)
-    wire(seg, "Detections", loc, "Detections")
+    loc = add("Locate Objects", "ee36098c-a88b-4804-aa1a-109659d7d2d3", 500, 0)
+    wire(det, "Detections", loc, "Detections")
     put(loc, "Work Plane", GH_Plane(table))
 
-    dd3 = add("Deconstruct Detection3D", "8e51b07c-2a63-418a-a6d0-ec05085c3b60", 1000, -200)
+    dd3 = add("Deconstruct Detection (3D)", "1f4c8a6e-2d3b-4e7a-9c05-6b8d2e4f7a13", 750, -200)
     wire(loc, "Detections", dd3, "Detection")
 
-    objpose = add("Estimate Object Pose", "0861e2eb-cc3d-4953-82a0-dda20bcb3df0", 1000, 0)
+    objpose = add("Estimate Object Pose", "0861e2eb-cc3d-4953-82a0-dda20bcb3df0", 750, 0)
     wire(loc, "Detections", objpose, "Detections")
     put(objpose, "Work Plane", GH_Plane(table))
 
-    grasp = add("Plan Grasp", "63dd7b29-6e86-4d26-a541-f7c279679e36", 1250, 0)
+    grasp = add("Plan Grasp", "63dd7b29-6e86-4d26-a541-f7c279679e36", 1000, 0)
     wire(objpose, "Planes", grasp, "Pose")
     down = Rhino.Geometry.Plane(Rhino.Geometry.Point3d(0, 0, 0), Rhino.Geometry.Vector3d(1, 0, 0), Rhino.Geometry.Vector3d(0, -1, 0))
     put(grasp, "Grasp", GH_Plane(down))
@@ -142,12 +160,12 @@ def main():
     wire(load, "Image", depth, "Image")
     put(depth, "Work Plane", GH_Plane(table))
 
-    wp = add("Measure Work Plane", "e9758f31-3f6b-4469-92f5-ea2ea4a4b416", 500, 400)
-    wire(depth, "Points", wp, "Scene")
+    # Calibration components without pictures of the board: they must load, give the poses, and say what they need.
+    surface = add("Measure Work Surface", "3b7e2a91-5c4d-4f0e-8d16-9a2c7e5b3f08", 500, 400)
+    wire(load, "Image", surface, "Images")
 
-    check = add("Check Calibration", "adb17ce3-0b68-46ea-a7a5-0cd666385b2d", 500, 600)
-    wire(load, "Image", check, "Image")
-    put(check, "Tip", GH_Point(Rhino.Geometry.Point3d(-60.9, -763.3, -235.5)))
+    calib = add("Calibrate Camera", "899c1c37-be39-4863-b9f4-6638d900e733", 500, 600)
+    wire(load, "Image", calib, "Images")
 
     poses = add("Create Calibration Poses", "c19b989b-361a-4931-b38a-be534176ed95", 0, 800)
     look_tcp = plane((-60.94624, -763.26685, 304.39112), (-0.99791950, 0.06447221, 0.00006424), (0.06447220, 0.99791950, -0.00010549))
@@ -155,23 +173,25 @@ def main():
 
     camtool = add("Create Camera Tool", "ae2d385f-f8a9-401e-9d68-530ef5ffc017", 250, 800)
     handeye = plane((46.834, -86.980, 161.675), (0, 1, 0), (-1, 0, 0))
-    put(camtool, "Hand-Eye", GH_Plane(handeye))
-    put(camtool, "Camera Info", GH_String(info))
+    put(camtool, "Calibration", GH_Plane(handeye))
 
-    m2 = add("Match Features", "d8aa1ad3-09c9-4824-a432-55424c6e85f4", 250, 1300)
-    wire(load, "Image", m2, "Image")
-    wire(load, "Image", m2, "Reference")
+    check = add("Check Calibration", "adb17ce3-0b68-46ea-a7a5-0cd666385b2d", 750, 600)
+    put(check, "Surface", GH_String("surf1|0.04|7,2,0.1,0,0,0,0,0,-0.2355;8,2,0.1,0,0,0,0.3,0,-0.2355;9,2,0.1,0,0,0,0,0.3,-0.2355"))
+    put(check, "Points", GH_Point(Rhino.Geometry.Point3d(100, 100, -230.5)))
+    put(check, "Measured", GH_Number(5.0))
 
     if SKIER and os.path.isfile(SKIER):
         load2 = add("Load Image (person)", "58b918fe-e52f-435c-9ed8-452f3d91a897", 0, 1100)
         put(load2, "File", GH_String(SKIER))
         pdet = add("Detect Objects (person)", "ab4f76a2-d950-402e-b99c-05c6fd961e1f", 250, 1100)
         wire(load2, "Image", pdet, "Image")
-        put(pdet, "Classes", GH_String("person"))
+        put(pdet, "Objects", GH_String("person"))
         hp = add("Estimate Human Pose", "e6d98cd3-e58d-40e0-b999-2bc4e551c41c", 500, 1100)
         wire(load2, "Image", hp, "Image")
-        wire(pdet, "Detections", hp, "Detections")
+        wire(pdet, "Detections", hp, "People")
         put(hp, "Hands", GH_Boolean(True))
+        hp2 = add("Estimate Human Pose (finds people)", "e6d98cd3-e58d-40e0-b999-2bc4e551c41c", 500, 1300)
+        wire(load2, "Image", hp2, "Image")
 
     log(f"{len(comps)} components placed")
 
