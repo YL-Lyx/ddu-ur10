@@ -48,6 +48,9 @@ Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evi
 The package file was not rebuilt for the harness fix: `7eeacb2c…` (from `f1e9154`) was re-tested with the harness of the
 commit that follows `564f111`. Logs: `evidence\*.log`, package reports in `artifacts\release\0.1.0\rh8\<stage>\out\`.
 
+Acceptance results: 51 rows appended to the owner's `release-planning\RELEASE_ACCEPTANCE.csv` (original 45 definitions
+unchanged; 9 PASS, 5 FAIL, 37 BLOCKED; copy before the change: `evidence\RELEASE_ACCEPTANCE.before-results.csv`).
+
 ### Not done / blocked (see RISK_REGISTER.md)
 
 - Rhino 9 build and tests (R01, R02). Real Rhino UI install from a package source, restart, example in the UI: Rhino
