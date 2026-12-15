@@ -288,6 +288,10 @@ internal static partial class Smoke
             }
             agent.Locked = true;
             Check(!Open(info.Port) && agent.Message == "Off", "Ctrl+E (Disable) closes the port");
+            // R21: a solution that started before Ctrl+E can still reach Acquire on a server thread when the host has no
+            // UI thread (as here); it must not start the server again.
+            string? late = AgentService.Acquire(agent);
+            Check(late is not null && !Open(info.Port), "after Ctrl+E a late solve cannot start the server again" + (late is null ? " (it did)" : ""));
             agent.Locked = false;
             agent.ExpireSolution(false);
             Solve(doc);
