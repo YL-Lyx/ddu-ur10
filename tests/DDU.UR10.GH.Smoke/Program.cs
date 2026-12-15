@@ -28,8 +28,19 @@ public static class Program
         }
         Console.WriteLine("Plugin folder: " + plugin);
         Environment.SetEnvironmentVariable("PATH", rhino + ";" + Environment.GetEnvironmentVariable("PATH"));
-        string[] folders = [plugin, rhino, gh, robots, Path.Combine(rhino, "netcore")];
+        // --no-robots must look like a PC without Robots: never resolve Robots from its install folder.
+        string[] folders = args.Contains("--no-robots")
+            ? [plugin, rhino, gh, Path.Combine(rhino, "netcore")]
+            : [plugin, rhino, gh, robots, Path.Combine(rhino, "netcore")];
         AppDomain.CurrentDomain.AssemblyResolve += (_, e) => Resolve(e.Name, folders);
+        if (args.Contains("--no-robots"))
+            AppDomain.CurrentDomain.AssemblyLoad += (_, e) =>
+            {
+                // Grasshopper loads every installed library (Robots too, if this PC has it) on first ComponentServer use.
+                if (e.LoadedAssembly.GetName().Name is "Robots")
+                    Smoke.RobotsLoadedBy = Environment.StackTrace.Contains("GH_ComponentServer.LoadExternalFiles", StringComparison.Ordinal)
+                        ? "Grasshopper's library loader" : "other code";
+            };
         return Run(args, robots);
     }
 

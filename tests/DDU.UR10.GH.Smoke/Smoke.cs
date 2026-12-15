@@ -38,7 +38,8 @@ internal static partial class Smoke
         using var core = new RhinoCore(["/nosplash"], WindowStyle.NoWindow);
         if (args.Length >= 2 && args[0] == "--write-example") return Example.Write(args[1]);
         Console.WriteLine($"Rhino {RhinoApp.Version} started headless in {sw.ElapsedMilliseconds} ms");
-        if (!args.Contains("--no-robots"))
+        noRobots = args.Contains("--no-robots");
+        if (!noRobots)
         {
             try
             {
@@ -56,6 +57,7 @@ internal static partial class Smoke
             else if (args.Contains("--agent")) Agent();
             else
             {
+                InstallChecks();
                 Body(RobotsBridge.Current is not null);
                 Agent();
             }
@@ -83,7 +85,37 @@ internal static partial class Smoke
         foreach (var a in loaded) Console.WriteLine($"    loaded {a.Name} {a.Version} from {a.Location}");
         var twice = loaded.GroupBy(a => a.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
         Check(twice.Count == 0, "each DDU and Robots assembly is loaded once" + (twice.Count > 0 ? ": twice " + string.Join(", ", twice) : ""));
+        if (noRobots)
+        {
+            // A PC without Robots cannot be faked once Grasshopper loads its libraries: on a PC that has Robots it
+            // appears then. Required: nothing of ours pulls it in, and the plain-data checks above ran before that.
+            Check(RobotsLoadedBy is null or "Grasshopper's library loader",
+                "--no-robots: Robots was not loaded by DDU code" + (RobotsLoadedBy is null ? " (never loaded)" : $" (later loaded by {RobotsLoadedBy}, as installed on this PC)"));
+        }
     }
+
+    /// <summary>Second copies (package + developer folder, user + all users) are found; the loaded copy is not.</summary>
+    static void InstallChecks()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ddu-install-check-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string package = Path.Combine(root, "packages", "8.0", "DDU-UR10"), dev = Path.Combine(root, "dev folder ü");
+            Directory.CreateDirectory(Path.Combine(package, "0.1.0"));
+            Directory.CreateDirectory(dev);
+            string packaged = Path.Combine(package, "0.1.0", InstallCheck.FileName), manual = Path.Combine(dev, InstallCheck.FileName);
+            File.WriteAllText(packaged, "");
+            Check(InstallCheck.OtherCopies(packaged, [package], [dev]).Count == 0, "install check: one copy, nothing reported");
+            File.WriteAllText(manual, "");
+            var others = InstallCheck.OtherCopies(packaged, [package], [dev, "", Path.Combine(root, "missing")]);
+            Check(others.Count == 1 && others[0] == Path.GetFullPath(manual), "install check: a developer-folder copy next to the package is reported");
+            Check(InstallCheck.Describe(packaged, others).Contains("Package Manager"), "install check: the message says how to keep one");
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
+    static bool noRobots;
+    internal static string? RobotsLoadedBy;
 
     static T Add<T>(GH_Document doc, T obj) where T : IGH_DocumentObject
     {

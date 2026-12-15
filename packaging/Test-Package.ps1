@@ -118,11 +118,16 @@ $hits = [Collections.Generic.List[string]]::new()
 $ipHits = [Collections.Generic.HashSet[string]]::new()
 foreach ($n in $names) {
     $b = $entries[$n]
-    $ascii = [Text.Encoding]::Latin1.GetString($b); $utf16 = [Text.Encoding]::Unicode.GetString($b)
-    foreach ($w in $words) { if ($ascii.Contains($w, 'OrdinalIgnoreCase') -or $utf16.Contains($w, 'OrdinalIgnoreCase')) { $hits.Add("$n contains '$w'") } }
-    foreach ($text in @($ascii, $utf16)) {
+    # .NET user strings are UTF-16 at any byte offset: decode at both alignments.
+    $ascii = [Text.Encoding]::Latin1.GetString($b)
+    $utf16a = [Text.Encoding]::Unicode.GetString($b)
+    $utf16b = if ($b.Length -gt 1) { [Text.Encoding]::Unicode.GetString($b, 1, $b.Length - 1) } else { '' }
+    $texts = @($ascii, $utf16a, $utf16b)
+    foreach ($w in $words) { if ($texts | Where-Object { $_.Contains($w, [StringComparison]::OrdinalIgnoreCase) }) { $hits.Add("$n contains '$w'") } }
+    foreach ($text in $texts) {
         foreach ($m in [regex]::Matches($text, '(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])')) {
-            if ($m.Value -notmatch '^(0\.0\.0\.0|127\.0\.0\.1|255\.255\.255\.\d+|\d+\.0\.0\.0|[1-9]\.\d+\.\d+\.\d+)$') { [void]$ipHits.Add("$n : $($m.Value)") }
+            # skip version numbers (0.x / 1-9.x.y.z), loopback, any, masks
+            if ($m.Value -notmatch '^(0\.\d+\.\d+\.\d+|127\.0\.0\.1|255\.\d+\.\d+\.\d+|\d+\.0\.0\.0|[1-9]\.\d+\.\d+\.\d+)$') { [void]$ipHits.Add("$n : $($m.Value)") }
         }
     }
     if ($ascii -match '(?i)(api[_-]?key|secret|password)\s*[:=]\s*\S{8,}') { $hits.Add("$n has secret-like text") }
