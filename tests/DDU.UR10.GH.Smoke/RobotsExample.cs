@@ -14,7 +14,7 @@ namespace DDU.UR10.GH.Smoke;
 /// <summary>
 /// Writes the teleop definition for Ginger with the Robots-native components: Robots Load Robot System and two
 /// Create Tool (the SCHUNK meshes, open and closed), EGH Gripper, UR Teleop, Record Targets, Create Program,
-/// and the Agent Connector (off).
+/// and the Agent Connector (Access Read; it finds UR Teleop itself).
 /// One Mode list drives arm and gripper. Saved with Mode Real and Run off: opening it connects to nothing.
 /// Then checks it: read back, solved (Real, Run off), and a Sim session that records two targets.
 /// </summary>
@@ -190,9 +190,8 @@ internal static partial class Smoke
         Group("5  Record targets → Robots program", Color.FromArgb(150, 230, 200, 230),
             record, undo, speed, rec, recStatus, program, simulation);
 
-        // 6 Agent Connector: Claude or Codex use Rhino, this definition and the robot (off when the file opens)
-        var agentGroup = AddAgentGroup(doc, tele.Params.Output[3], 980, 740);
-        var agentOn = agentGroup.On;
+        // 6 Agent Connector: Claude or Codex use Rhino, this definition and the robot (Access Read)
+        var agentGroup = AddAgentGroup(doc, 980, 740);
         var agent = agentGroup.Agent;
 
         // Robots' own kinematics, only to check that the arm and the SCHUNK meshes pose (not saved).
@@ -213,8 +212,9 @@ internal static partial class Smoke
         Check(gr.Message == "Real · Off" && Out(gr, 1).Count == 1, "real gripper stays off until Enable; its tool still goes out");
         Check(tele.Session == null, "Real, Run off: no session");
         Check(Out(kin, 0).Count >= 8, "Robots UR10 links and SCHUNK mesh");
-        Check(agent.Message == "Off" && agent.RuntimeMessageLevel == GH_RuntimeMessageLevel.Blank && Out(agent, 0).Count == 1,
-            $"Agent Connector off, no warning or error ({agent.Message}, {agent.RuntimeMessageLevel})");
+        string agentStatus = Out(agent, 0) is [GH_String ast] ? ast.Value : "";
+        Check(agent.Message == "Read" && agent.RuntimeMessageLevel == GH_RuntimeMessageLevel.Blank && agentStatus.Contains("found in this document"),
+            $"Agent Connector: Read, finds UR Teleop without a wire, no warning or error ({agent.Message}, {agent.RuntimeMessageLevel})");
         if (failures != 0) return;
         doc.RemoveObject(kin, false);
 
@@ -222,6 +222,7 @@ internal static partial class Smoke
         foreach (var o in doc.Objects) o.Attributes.PerformLayout();
         if (!new GH_DocumentIO(doc).SaveQuiet(destination)) throw new IOException(destination);
         Console.WriteLine("Saved " + destination);
+        agent.Locked = true;   // after saving: frees the server for the read-back copy
 
         RegisterPluginProxies();
         var io = new GH_DocumentIO();
@@ -235,17 +236,22 @@ internal static partial class Smoke
                   && lists.Single(l => l.NickName == "Mode").FirstSelectedItem.Name == "Real"
                   && loaded.Objects.OfType<GH_Group>().Count() == 6,
                 "saved: all objects, 6 groups, Mode Real, Run off");
-            Check(!toggles["Agent"] && toggles["Read"] && !toggles["Edit"]
-                  && lists.Single(l => l.NickName == "Robot permission").FirstSelectedItem.Name == "Confirm"
-                  && loaded.Objects.OfType<AgentConnectorComponent>().Single().Params.Input[1].Sources.Single().Attributes.GetTopLevel.DocObject is RobotsTeleop,
-                "saved: Agent off, Read on, Edit off, Robot Confirm, Session from UR Teleop");
+            var agentCopy = loaded.Objects.OfType<AgentConnectorComponent>().Single();
+            Check(lists.Single(l => l.NickName == "Access").FirstSelectedItem.Name == "Read" && !agentCopy.Locked
+                  && agentCopy.Params.Input[0].SourceCount == 1 && agentCopy.Params.Input[1].SourceCount == 0,
+                "saved: Agent Connector enabled, Access Read, no Session wire");
             loaded.Enabled = true;
             Solve(loaded);
             Report(loaded);
             var grCopy = loaded.Objects.OfType<RobotsGripper>().Single();
             Check(copy.Session == null && Out(copy, 0).Count == 1 && Out(copy, 2) is [GH_Plane] && grCopy.Message == "Real · Off",
                 "opened file solves: arm shown, no session, gripper off");
+            Check(agentCopy.Message == "Read" && loaded.Objects.OfType<GH_ValueList>().Count(l => l.NickName == "Access") == 1,
+                "opened file: Agent Connector runs with Read, no second Access list");
+            agentCopy.Locked = true;
         }
+        agent.Locked = false;
+        agent.ExpireSolution(false);
 
         // Sim session on the in-memory copy: two poses, one open and one closed.
         mode.SelectItem(0);
@@ -278,18 +284,16 @@ internal static partial class Smoke
         Check(Out(program, 0).Count == 1 && Out(program, 3).Count == 0 && Out(program, 4).Count == 0 && Out(simulation, 0).Count >= 8,
             "Create Program and Program Simulation");
 
-        // The Agent Connector on the Sim session (connector.json in a temporary folder, not the user's).
-        string agentDir = Path.Combine(Path.GetTempPath(), "ddu-agent-example-" + Guid.NewGuid().ToString("N"));
-        Environment.SetEnvironmentVariable("DDU_UR10_AGENT_FILE", Path.Combine(agentDir, "connector.json"));
+        // The Agent Connector on the Sim session (connector.json is in the smoke run's temporary folder).
         try
         {
-            agentOn.Value = true;
-            agentOn.ExpireSolution(false);
+            agentGroup.Access.SelectItem(2);
+            agentGroup.Access.ExpireSolution(false);
             Solve(doc);
             string agentText = Out(agent, 0) is [GH_String st] ? st.Value : "";
-            Check(agent.Message == "Confirm" && agent.RuntimeMessageLevel == GH_RuntimeMessageLevel.Blank
+            Check(agent.Message == "Robot · confirm" && agent.RuntimeMessageLevel == GH_RuntimeMessageLevel.Blank
                   && agentText.Contains("Agent Connector: on") && agentText.Contains("UR Teleop Sim"),
-                "Agent on: Confirm, sees the Sim session: " + agentText.Split('\n')[0]);
+                "Access Robot (confirm), sees the Sim session: " + agentText.Split('\n')[0]);
             var info = Core.Agent.AgentConnectorFile.Read();
             if (info is not null)
             {
@@ -297,21 +301,17 @@ internal static partial class Smoke
                 agentHttp.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", info.Token);
                 Rpc("initialize", new System.Text.Json.Nodes.JsonObject { ["protocolVersion"] = "2025-06-18" });
                 var (err, text) = Call("robot_state");
-                Check(!err && text.Contains("\"mode\": \"Sim\"") && text.Contains("\"permission\": \"Confirm\""),
-                    "robot_state through the connector: Sim, Confirm");
+                Check(!err && text.Contains("\"mode\": \"Sim\"") && text.Contains("\"access\": \"Robot (confirm)\""),
+                    "robot_state through the connector: Sim, Robot (confirm)");
             }
             else Check(false, "connector.json written");
-            agentOn.Value = false;
-            agentOn.ExpireSolution(false);
-            Solve(doc);
-            Check(agent.Message == "Off", "Agent off again");
+            agent.Locked = true;
+            Check(agent.Message == "Off", "Ctrl+E: off");
         }
         finally
         {
             agentHttp?.Dispose();
             agentHttp = null;
-            Environment.SetEnvironmentVariable("DDU_UR10_AGENT_FILE", null);
-            try { Directory.Delete(agentDir, true); } catch (Exception) { }
         }
         run.Value = false; run.ExpireSolution(false); Solve(doc);
     }

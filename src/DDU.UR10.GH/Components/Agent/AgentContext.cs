@@ -18,6 +18,7 @@ internal sealed class AgentContext
     public required Func<GH_Document?> Document { get; init; }
     public required Func<TeleopHandle?> Teleop { get; init; }
     public required Func<RobotPermission> Permission { get; init; }
+    public required Func<string> Access { get; init; }
 }
 
 /// <summary>Runs Rhino and Grasshopper work on the UI thread and waits for it.</summary>

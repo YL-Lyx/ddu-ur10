@@ -18,7 +18,9 @@ public static class AgentConnectorFile
     public const int FirstPort = 8792, LastPort = 8799;
 
     public static string Folder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DDU_UR10", "agent");
+        Environment.GetEnvironmentVariable("DDU_UR10_AGENT_FILE") is { Length: > 0 } test
+            ? Path.GetDirectoryName(Path.GetFullPath(test))!
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DDU_UR10", "agent");
 
     /// <summary>connector.json; the environment variable DDU_UR10_AGENT_FILE moves it (tests, the relay's tests).</summary>
     public static string FilePath =>

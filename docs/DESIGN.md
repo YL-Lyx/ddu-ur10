@@ -511,7 +511,7 @@ sides touch only here:
 
 ---
 
-## 14. Agent Connector (Claude, Codex), decided with Yuxi 2026-12-14
+## 14. Agent Connector (Claude, Codex), decided with Yuxi 2026-12-14, simplified 2026-12-15
 
 **What it is:** one component, DDU UR10 → Agent → **Agent Connector**. It makes Rhino, the open Grasshopper document and
 a UR Teleop session available to an AI agent as MCP tools. The agent itself runs where the user already works: Claude
@@ -526,6 +526,9 @@ The connector serves both ways of working, and the agent picks per task:
 | Result | a move, a grip, targets | a new or changed definition |
 | A mistake | the arm moved: cannot be undone | Ctrl+Z in Grasshopper |
 
+**For the user it is three steps:** place the component, right-click → Connect Claude Desktop (once per PC), choose
+Access. Nothing has to be wired and no settings file has to be edited by hand.
+
 ### 14.1 Connection
 
 - MCP over Streamable HTTP at `http://127.0.0.1:8792/mcp` (loopback only; the next free port up to 8799 if taken).
@@ -533,7 +536,7 @@ The connector serves both ways of working, and the agent picks per task:
   2025-03-26.
 - **Token:** every request needs `Authorization: Bearer <token>`. The token (32 random bytes) is created once and kept
   with the port in `%LOCALAPPDATA%\DDU_UR10\agent\connector.json`, which only the Windows user can read. "New token" in
-  the component menu replaces it.
+  the component menu replaces it. The relay reads it there, so the apps never hold the token.
 - **Browser guard:** the Host header must be `127.0.0.1:<port>` or `localhost:<port>`; a request with an Origin header
   or a cross-site `Sec-Fetch-Site` is refused (no web page can reach the tools).
 - **Stdio relay:** desktop apps start local MCP servers as programs, so the plugin ships `DDU.UR10.AgentRelay.exe`.
@@ -542,41 +545,65 @@ The connector serves both ways of working, and the agent picks per task:
   is off, the client stays connected: tool calls answer that the connector is off, the tool list holds only
   `connector_status`, and once the connector is on the relay sends `notifications/tools/list_changed`. After Rhino
   restarts it replays the client's `initialize` by itself.
-- The component menu copies the setup for each client: Claude Desktop (`claude_desktop_config.json`), Codex
-  (`config.toml`) and Claude Code (`claude mcp add`). The plugin never edits another app's settings itself.
+- **Stable relay path:** the plugin folder's name changes with every package version, so the apps do not start the
+  relay there. When the server starts, the plugin copies the relay (exe, dll, runtimeconfig, deps) to
+  `%LOCALAPPDATA%\DDU_UR10\agent\relay\` if it is missing or different; a copy in use is left as it is. The relay is
+  framework-dependent and needs the .NET 8 runtime, which Rhino 8 already requires.
 - The agent needs the internet; the connector does not. On PCs without internet (8.1) an agent cannot run.
 
-### 14.2 The component
+### 14.2 Connecting the apps (once per PC)
+
+The component menu has one item per app. Each says what it changes before anything changes; only the user clicks.
+
+| Menu item | What happens |
+|---|---|
+| Connect Claude Desktop | builds the Claude Desktop extension `%LOCALAPPDATA%\DDU_UR10\agent\ddu-ur10.mcpb` (MCPB 0.3: `manifest.json` and the relay in `server/`) and opens it; Claude shows its own Install dialog. No JSON editing, no restart. If Windows does not open `.mcpb` files with Claude, Explorer shows the file and a message says where to install it (Settings → Extensions → Advanced settings → Install Extension) |
+| Connect Codex… | shows the `[mcp_servers.ddu-ur10]` section and the file (`%USERPROFILE%\.codex\config.toml`); OK writes it, keeps every other line and saves the old file as `config.toml.bak`. Running it again changes nothing |
+| Connect Claude Code… | shows the command `claude mcp add --scope user ddu-ur10 -- <relay>`; OK runs it (an older entry is removed first). Without Claude Code on the PC the command goes to the clipboard |
+| Manual setup (copy) | all three setups as text, for other MCP apps |
+| New token, Open the agent folder | as named |
+
+The extension and the Codex and Claude Code entries all start the relay; the relay finds the running connector.
+
+### 14.3 The component
 
 | Input | Meaning |
 |---|---|
-| Enable | true: the MCP server runs (listening only; nothing connects out) |
-| Session | optional: UR Teleop's Session. Without it there are no robot tools |
-| Read | tools that read Rhino, Grasshopper and the robot (default true) |
-| Edit | tools that change the GH document (default false) |
-| Robot | Off, Confirm (default) or Direct |
+| Access | what the agent may do: Read (default), Edit, Robot (confirm), Robot (direct). A value list with these four items is created and wired when the component is placed |
+| Session | optional: UR Teleop's Session. Without a wire the connector uses the UR Teleop in the same document |
 
 | Output | Meaning |
 |---|---|
-| Status | address, clients, permissions, last tool call |
+| Status | address, connected apps, access, robot, last tool call |
 | Log | recent tool calls with their results |
 
-The message under the component reads Off (Enable false), Robot off, Confirm or Direct. The component does not change
-colour in Direct mode: Direct is a normal setting, not a warning. One Agent Connector per Rhino runs the server; a
-second one shows an error until the first is disabled.
+- **On and off:** the server runs as soon as the component is in the active document (listening on loopback only;
+  nothing connects out). Ctrl+E (Grasshopper's Disable) stops it, Enable starts it again; closing or unloading the
+  document stops it too. There is no Enable input.
+- **Which robot:** with no Session wire the connector takes the one UR Teleop in the document, and looks again when a
+  UR Teleop is added or deleted. With several and no wire it shows a remark (not a warning) and has no robot until one
+  is wired. With none, the robot tools answer that there is no UR Teleop.
+- **The Access list** is created only when the component is placed (from the toolbar or the search). A pasted,
+  duplicated or opened component keeps its own wires and gets no new list.
+- The message under the component reads Read, Edit, Robot · confirm, Robot · direct, or Off. It never changes colour
+  for an access level: Robot (direct) is a normal setting, not a warning. One Agent Connector per Rhino runs the
+  server; a second one shows an error until the first is disabled.
 
-### 14.3 Robot permission
+### 14.4 Access
 
-| Mode | What the agent can do | Each move |
+Each level includes the ones above it.
+
+| Access | What the agent can do | Each move |
 |---|---|---|
-| Off | read the robot state only | refused |
-| Confirm | move, home, gripper | Rhino asks with a dialog (target, distance, speed, the agent's reason); Yes runs it, No or 60 s refuses it |
-| Direct | move, home, gripper | runs at once |
+| Read | read Rhino, Grasshopper and the robot state | refused |
+| Edit | also change the Grasshopper document (each change one Ctrl+Z) | refused |
+| Robot (confirm) | also move, home, gripper | Rhino asks with a dialog (target, distance, speed, the agent's reason); Yes runs it, No or 60 s refuses it |
+| Robot (direct) | also move, home, gripper | runs at once |
 
-- Only the user sets the mode, in Grasshopper. No tool changes it.
-- Direct asks once when it takes effect: "Let the agent move the robot without asking? Valid until Rhino closes."
-  A file saved with Direct therefore never starts in Direct. Declined, it works as Confirm; set Robot to something
-  else and back to Direct to be asked again.
+- Only the user sets Access, in Grasshopper. No tool changes it: the list and the connector are protected (14.5).
+- Robot (direct) asks once when it takes effect: "Let the agent move the robot without asking? Valid until Rhino
+  closes." A file saved with Robot (direct) therefore never starts in Direct. Declined, it works as Robot (confirm);
+  choose another level and Robot (direct) again to be asked again.
 - `robot_stop` is always allowed.
 
 Fixed in every mode (the agent cannot change them; only the user, in Grasshopper or the cell file):
@@ -595,7 +622,7 @@ Fixed in every mode (the agent cannot change them; only the user, in Grasshopper
 - The robot program's watchdog stays in Rhino: if Rhino stalls, the program halts within 0.1 s.
 - Every move result says where the arm ended (joints and TCP).
 
-### 14.4 Tools
+### 14.5 Tools
 
 | Group | Tool | What it does |
 |---|---|---|
@@ -604,7 +631,7 @@ Fixed in every mode (the agent cannot change them; only the user, in Grasshopper
 | Read | `rhino_view` | a picture of the active viewport (PNG) |
 | Read | `gh_document` | the GH document: components and parameters, positions, wires, data counts, errors and warnings |
 | Read | `gh_values` | the data of one parameter or component output (also the outputs of the vision components) |
-| Read | `robot_state` | mode, link, lock, joints, TCP, speed cap, gripper, permission |
+| Read | `robot_state` | mode, link, lock, joints, TCP, speed cap, gripper, access |
 | Edit | `gh_add`, `gh_connect`, `gh_disconnect`, `gh_set`, `gh_delete`, `gh_solve` | change the definition; each call is one Grasshopper undo step |
 | Robot | `robot_move` | to joint angles (joint move) or to a TCP pose (linear move), robot base frame, mm |
 | Robot | `robot_home` | to the cell's home pose |
@@ -613,7 +640,7 @@ Fixed in every mode (the agent cannot change them; only the user, in Grasshopper
 
 The agent can read everything but never changes what belongs to the user's robot setup: the Agent Connector, UR
 Teleop, EGH Gripper and every object wired into them are marked `protected` in `gh_document`, and edit tools refuse
-them (so no tool can raise a permission, switch to Real, start Run or change the tool). `gh_add` does not add those
+them (so no tool can raise Access, switch to Real, start Run or change the tool). `gh_add` does not add those
 three components either.
 
 Coordinates are the robot base frame in mm, which is Rhino world for the DDU robots (base at the origin). Poses are
@@ -621,15 +648,18 @@ given as `[x, y, z, rx, ry, rz]` like the pendant (mm and a rotation vector in r
 y axis). The camera and vision results are read through `gh_values` for now; dedicated vision tools follow with the
 vision branch.
 
-### 14.5 Code
+### 14.6 Code
 
-- `DDU.UR10.Core/Agent/`: the MCP server (HTTP on a `TcpListener`, JSON-RPC, tool registry), Rhino-free and tested in
-  the core tests. Agent moves live in the teleop engine (`TeleopMotion.Agent`) and are started through
+- `DDU.UR10.Core/Agent/`: the MCP server (HTTP on a `TcpListener`, JSON-RPC, tool registry) and `AgentSetup` (the
+  stable relay copy, the `.mcpb` extension, the Codex section, the Claude Code command), Rhino-free and tested in the
+  core tests. Agent moves live in the teleop engine (`TeleopMotion.Agent`) and are started through
   `TeleopSession.AgentMoveAsync`, so they run on the control thread with the controller's checks.
 - `DDU.UR10.GH/Components/Agent/`: the component and the Rhino / Grasshopper tools (run on the UI thread).
 - `tools/DDU.UR10.AgentRelay/`: the stdio relay, our own code, no third-party DLLs. Built into the plugin folder, so
   it ships next to `DDU_UR10.gha`.
 - Tests: `AgentMoveTests` (moves in the engine), `McpServerTests` (protocol and guards over real sockets),
-  `RelayTests` (the relay exe against a real server, Rhino restarts included) and the GH smoke test's Agent part
-  (`--agent`: the component headless, every tool group, permissions, undo, Sim moves, the relay). The environment
-  variable `DDU_UR10_AGENT_FILE` moves `connector.json` for tests.
+  `RelayTests` (the relay exe against a real server, Rhino restarts included), `AgentSetupTests` (relay copy, the
+  extension's contents, Codex config add and replace) and the GH smoke test's Agent part (`--agent`: the component
+  headless as placed by a user, the Access list, the UR Teleop found without a wire, every access level, undo, Sim
+  moves, a second connector, a pasted copy, the relay started from the plugin folder, the stable copy and the unpacked
+  extension, Ctrl+E). The environment variable `DDU_UR10_AGENT_FILE` moves the whole agent folder for tests.

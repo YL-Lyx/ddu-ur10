@@ -35,8 +35,8 @@ Reconnect the original tool definitions when reopening saved records.
 
 `DDU_UR10_Teleop_Ginger.gh` is the same wiring for the real robot, in six groups:
 Robots (Load Robot System `DDU-UR10-Ginger`, two Create Tool), Mode, EGH Gripper, UR Teleop, Record Targets → Create Program,
-and Agent Connector (DESIGN.md section 14: toggles Agent off, Read on, Edit off; Robot permission Confirm; Session from
-UR Teleop).
+and Agent Connector (DESIGN.md section 14: the component with its Access list on Read; it finds UR Teleop without a
+wire and runs when the file opens; Ctrl+E switches it off).
 One Mode list (Sim, Rehearse, Real) feeds both UR Teleop and EGH Gripper. It is saved with Mode Real and Run off,
 so opening it connects to nothing. The real gripper stays off until Enable; its tool still goes to UR Teleop, so the
 arm can be driven before the gripper is enabled (Cross and Circle then do nothing).
