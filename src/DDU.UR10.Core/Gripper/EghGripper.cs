@@ -60,6 +60,7 @@ public sealed class EghGripper : IGripper
     string connectError = "";
     EghCommandResult? lastCommand;
     int forcePercent = 50;
+    GripperAction? lastAction;
     long nextConnect;
     bool disposed;
 
@@ -120,6 +121,18 @@ public sealed class EghGripper : IGripper
         {
             lock (gate)
             {
+                var snapshot = Build();
+                bool holding = snapshot is { Connected: true, Busy: false } && lastAction == GripperAction.Close &&
+                    lastCommand is { Outcome: EghOutcome.Gripped } held && Math.Abs(held.WidthMm - snapshot.WidthMm) <= EghPlan.HeldJitterMm;
+                return snapshot with { LastAction = lastAction, Holding = holding };
+            }
+        }
+    }
+
+    GripperSnapshot Build()
+    {
+        {
+            {
                 bool busy = pending is not null || running is not null;
                 if (disposed) return new GripperSnapshot(false, double.NaN, false, false, GripperLevel.Offline, "closed", lastResult);
                 EghStatus? st = link == Link.Down ? null : driver.Latest?.Status;
@@ -162,6 +175,7 @@ public sealed class EghGripper : IGripper
             {
                 if (!CanCommand(needReady: true, out reason)) return false;
                 pending = action == GripperAction.Close ? new Request(Kind.Close, forcePercent) : new Request(Kind.Open);
+                lastAction = action;
                 lastResult = Progress(pending);
             }
             Wake();

@@ -24,6 +24,7 @@ public class GripperComponent : GH_Component
     readonly Guid owner = Guid.NewGuid();
     IGripper? gripper;
     string gripperKey = "";
+    string? station;
     string? claimed;
     bool enableHeld, primed;
     bool asking;
@@ -76,7 +77,7 @@ public class GripperComponent : GH_Component
         p.AddGenericParameter("Gripper", "Gripper", "To UR Teleop's Gripper input.", GH_ParamAccess.item);
         if (Native)
         {
-            p.AddGenericParameter("Tool", "Tool", "Selected Robots Tool. Two mesh states, split at half width.", GH_ParamAccess.item);
+            p.AddGenericParameter("Tool", "Tool", "Robots Tool at the measured insert gap for DDU EGH 80 AUB meshes.", GH_ParamAccess.item);
             p.AddNumberParameter("Width", "Width", "Measured opening in mm.", GH_ParamAccess.item);
             p.AddTextParameter("State", "State", "Open, Closed, Intermediate, Moving or Unknown.", GH_ParamAccess.item);
             p.AddTextParameter("Status", "Status", "Connection and last result.", GH_ParamAccess.item);
@@ -106,6 +107,7 @@ public class GripperComponent : GH_Component
         lastSolveTicks = Stopwatch.GetTimestamp();
         CellConfig? cell;
         string? robotName = null;
+        bool toolsChecked = false;
         if (!TeleopInputs.Mode(modeText, out var mode))
         {
             Stop();
@@ -118,7 +120,7 @@ public class GripperComponent : GH_Component
             {
                 var api = RobotBinding.RequireApi();
                 robotName = api.RobotInfo(cellIn);
-                cell = RobotBinding.Profile(robotName, mode);
+                station = robotName;
                 da.GetData(1, ref openTool);
                 da.GetData(2, ref closeTool);
                 if (openTool != null) api.ToolInfo(openTool);
@@ -126,6 +128,8 @@ public class GripperComponent : GH_Component
                 if (openTool != null && closeTool != null &&
                     !api.ToolInfo(openTool).Tcp.EpsilonEquals(api.ToolInfo(closeTool).Tcp, 0.001))
                     throw new ArgumentException("Open Tool and Close Tool must have the same TCP plane.");
+                toolsChecked = true;
+                cell = RobotBinding.Profile(robotName, mode);
                 if (mode == TeleopMode.Real && cell.Gripper.Type != "EGH")
                     throw new ArgumentException("This robot profile does not specify an EGH.");
             }
@@ -144,6 +148,13 @@ public class GripperComponent : GH_Component
             Stop();
             Message = "Off";
             AddRuntimeMessage(GH_RuntimeMessageLevel.Error, ex.Message);
+            // A profile problem does not change the Robots tool: it still goes out, so only this component reports
+            // the problem and the components after it (UR Teleop, Record Targets, the program) keep working.
+            if (toolsChecked && (openTool ?? closeTool) is { } shown)
+            {
+                try { da.SetData(1, RobotBinding.RequireApi().EghTool(shown, openTool == null ? 0 : EghPlan.OpenWidthMm) ?? shown); }
+                catch (Exception) { }
+            }
             return;
         }
         bool real = mode == TeleopMode.Real;
@@ -168,7 +179,8 @@ public class GripperComponent : GH_Component
                 primed = true;
                 Message = "Real · Off";
                 // The tool still goes out, so UR Teleop shows and drives the arm before the gripper is enabled.
-                if ((openTool ?? closeTool) is { } shown) da.SetData(1, shown);
+                if ((openTool ?? closeTool) is { } shown)
+                    da.SetData(1, RobotBinding.RequireApi().EghTool(shown, openTool == null ? 0 : open) ?? shown);
                 da.SetData(3, "Off");
                 da.SetData(4, "Enable explicitly to request hardware access.");
                 return;
@@ -211,7 +223,7 @@ public class GripperComponent : GH_Component
             string state = !snap.Connected || !double.IsFinite(snap.WidthMm) ? "Unknown" :
                 snap.Busy ? "Moving" : snap.WidthMm >= open - 0.1 ? "Open" :
                 snap.WidthMm <= 0.1 ? "Closed" : "Intermediate";
-            if (handle.ToolAt(snap.WidthMm) is { } tool) da.SetData(1, tool);
+            if (handle.PreviewTool(snap.WidthMm) is { } tool) da.SetData(1, tool);
             if (double.IsFinite(snap.WidthMm)) da.SetData(2, snap.WidthMm);
             da.SetData(3, state);
             da.SetData(4, StatusText(g, snap));
@@ -338,6 +350,8 @@ public class GripperComponent : GH_Component
     {
         base.AppendAdditionalComponentMenuItems(menu);
         var g = gripper;
+        if (Native && station is { } robot)
+            Menu_AppendItem(menu, "TURCK settings…", (_, _) => EghConnection.Edit(this, robot));
         Menu_AppendItem(menu, "Open now", (_, _) => Act(GripperAction.Open), g is not null);
         Menu_AppendItem(menu, "Close now", (_, _) => Act(GripperAction.Close), g is not null);
         Menu_AppendItem(menu, "Stop", (_, _) => gripper?.Stop(), g is not null);

@@ -10,12 +10,16 @@ namespace DDU.UR10.Core.Tests;
 /// <summary>The stdio relay (DDU.UR10.AgentRelay.exe) against a real MCP server, as Claude Desktop or Codex start it.</summary>
 public static class RelayTests
 {
+    /// <summary>The relay of the same build configuration as this test run (PluginDir is baked in by the project file),
+    /// or the folder in DDU_UR10_PLUGIN_DIR, e.g. an installed package, to test the shipped copy.</summary>
     static string RelayExe()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "DDU.UR10.sln"))) dir = dir.Parent;
-        Assert.True(dir is not null, "repository root");
-        string exe = Path.Combine(dir!.FullName, "artifacts", "plugin", "Debug", "DDU.UR10.AgentRelay.exe");
+        string? dir = Environment.GetEnvironmentVariable("DDU_UR10_PLUGIN_DIR");
+        if (string.IsNullOrEmpty(dir))
+            dir = typeof(RelayTests).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+                .Cast<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "PluginDir")?.Value;
+        Assert.True(!string.IsNullOrEmpty(dir), "plugin folder known");
+        string exe = Path.Combine(dir!, "DDU.UR10.AgentRelay.exe");
         Assert.True(File.Exists(exe), "relay built: " + exe);
         return exe;
     }

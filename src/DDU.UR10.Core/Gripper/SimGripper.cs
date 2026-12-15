@@ -13,7 +13,7 @@ public sealed class SimGripper : IGripper
     readonly object gate = new();
     double fromMm, toMm;
     long startT, endT;
-    GripperAction? running;
+    GripperAction? running, lastAction;
     string lastResult = "";
 
     public SimGripper(double openWidthMm = 78.0, double fullStrokeSeconds = 0.8)
@@ -35,7 +35,8 @@ public sealed class SimGripper : IGripper
             lock (gate)
             {
                 double w = WidthAt(MonoClock.Now, out bool busy);
-                return new GripperSnapshot(true, w, busy, !busy, GripperLevel.Ok, "simulated gripper", lastResult);
+                return new GripperSnapshot(true, w, busy, !busy, GripperLevel.Ok, "simulated gripper", lastResult)
+                    { LastAction = lastAction };
             }
         }
     }
@@ -78,7 +79,7 @@ public sealed class SimGripper : IGripper
             double seconds = FullStrokeSeconds * Math.Abs(toMm - fromMm) / OpenWidthMm;
             startT = now;
             endT = now + MonoClock.FromSeconds(Math.Max(seconds, 0.05));
-            running = action;
+            running = lastAction = action;
             reason = "";
             return true;
         }

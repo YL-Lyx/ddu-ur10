@@ -1,0 +1,13 @@
+---
+name: DDU-UR10-Vision
+version: 0.1.0
+authors:
+- Yuxi Liu
+description: >
+  Optional runtime for the vision components of DDU UR10: ONNX Runtime with DirectML (GPU on any DirectX 12 card,
+  CPU otherwise), and OpenCV for the camera calibration. The models themselves are downloaded inside Grasshopper from the DDU UR10 model window.
+url: https://github.com/YL-Lyx/ddu-ur10
+keywords:
+- ur10
+- vision
+- onnx

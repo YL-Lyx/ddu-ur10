@@ -9,7 +9,7 @@ namespace DDU.UR10.RobotsAdapter;
 /// Static entry points bound by DDU_UR10.gha (RobotsBridge) through delegates. Signatures here and in RobotsBridge
 /// must match exactly. Compiled against Robots 2.4.6.
 /// </summary>
-public static class RobotsAdapter
+public static partial class RobotsAdapter
 {
     /// <summary>A Robots Tool wrapped for Grasshopper. The TCP is relative to the flange.</summary>
     public static IGH_Goo MakeTool(string name, Plane tcp, Mesh? mesh, double massKg, Point3d? centroid)

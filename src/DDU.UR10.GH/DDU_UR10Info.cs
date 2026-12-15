@@ -35,6 +35,7 @@ public sealed class DDU_UR10Priority : GH_AssemblyPriority
     public override GH_LoadingInstruction PriorityLoad()
     {
         PluginLifetime.Install();
+        InstallCheck.Run();
         return GH_LoadingInstruction.Proceed;
     }
 }

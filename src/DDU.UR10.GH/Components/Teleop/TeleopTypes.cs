@@ -80,6 +80,11 @@ public sealed class GripperHandle
     internal object? CloseTool { get; init; }
     internal object? ToolAt(double width) => !double.IsFinite(width) || width >= OpenWidthMm * 0.5
         ? OpenTool ?? CloseTool : CloseTool ?? OpenTool;
+    internal object? PreviewTool(double width)
+    {
+        var tool = ToolAt(width);
+        return DDU.UR10.GH.Bridge.RobotsBridge.Current?.EghTool(tool, width) ?? tool;
+    }
     public double OpenWidthMm { get; }
 
     /// <summary>User meshes in the flange frame at the zero pose (flange at the world origin, flange z = world z), jaws open.</summary>

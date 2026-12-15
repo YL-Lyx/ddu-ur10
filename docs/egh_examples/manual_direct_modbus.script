@@ -1,0 +1,260 @@
+# DDU UR10 EGH example: Direct Modbus (TURCK FEN20-4IOL, IO-Link port 1)
+# Written by Grasshopper + Robots 2.4.6 from DDU_UR10_EGH_Manual.gh (Gap 0, 78, 78, 78, 0; force 50 %).
+# Ran in URSim CB3 3.15.8 against a mock. NOT run on Ginger: see docs/egh_hardware.md first.
+def Program():
+  Drawing_GripperOpenTcp = p[0, 0, 0.1875, 0, 0, 3.14159]
+  Drawing_GripperOpenWeight = 0.95
+  Drawing_GripperOpenCog = [0, 0, 0.1875]
+  Speed000 = 0.05
+  DefaultZone = 0
+  # DDU EGH 80 · direct Modbus · TURCK 192.168.1.252 · IO-Link port 1 · no SCHUNK URCap or daemon
+  global ddu_egh_linked = False
+  global ddu_egh_ours = False
+  global ddu_egh_before = 0
+  global ddu_egh_gap0 = 0.0
+  global ddu_egh_execute = False
+  def ddu_egh_end():
+    if ddu_egh_linked and ddu_egh_execute:
+      # Ginger's TURCK keeps its outputs (watchdog 0): never leave the execute bit set.
+      modbus_set_output_register("DDU_EGH_CONTROL_1", 2048, False)
+      sleep(0.1)
+    end
+    global ddu_egh_execute = False
+    modbus_delete_signal("DDU_EGH_BASIC_1")
+    modbus_delete_signal("DDU_EGH_STATUS_1")
+    modbus_delete_signal("DDU_EGH_POS_HI_1")
+    modbus_delete_signal("DDU_EGH_POS_LO_1")
+    modbus_delete_signal("DDU_EGH_CONTROL_1")
+    modbus_delete_signal("DDU_EGH_FORCE_1")
+    modbus_delete_signal("DDU_EGH_TARGET_HI_1")
+    modbus_delete_signal("DDU_EGH_TARGET_LO_1")
+    global ddu_egh_linked = False
+  end
+  def ddu_egh_fail(reason):
+    textmsg("DDU EGH: ", reason)
+    ddu_egh_end()
+    popup(reason, title="DDU EGH", error=True, blocking=True)
+    halt
+  end
+  def ddu_egh_is(s, b, e, gap, kind, part):
+    if kind == 1:
+      return s and e and (gap >= 76)
+    elif kind == 2:
+      return b and (gap <= 1)
+    end
+    return s and b and (not e) and (norm(gap - part) <= 3)
+  end
+  def ddu_egh_why(s, b, e, gap, kind):
+    if kind == 1:
+      return "Release not confirmed: the jaws did not reach the open end stop."
+    elif kind == 2:
+      if s and b and (gap > 1):
+        return "A part is between the jaws, but this step closes on nothing. Use the part width to grip it."
+      end
+      return "Close not confirmed: the jaws did not close."
+    end
+    if b and (gap <= 1):
+      return "Grip failed: the jaws closed on nothing. Check the part."
+    elif s and b and (not e):
+      return "Grip failed: holding a part of the wrong width. Check the part."
+    end
+    return "Grip not confirmed: the jaws did not stop on a part."
+  end
+  def ddu_egh_still():
+    local i = 0
+    while not is_steady():
+      if i >= 100:
+        ddu_egh_fail("The arm is still moving at the gripper target. Use Zone 0.")
+      end
+      sleep(0.02)
+      i = i + 1
+    end
+  end
+  def ddu_egh_word(name):
+    local value = modbus_get_signal_status(name, False)
+    if value < 0:
+      value = value + 65536
+    end
+    return value
+  end
+  def ddu_egh_link():
+    if not ddu_egh_linked:
+      ddu_egh_end()
+      modbus_add_signal("192.168.1.252", 255, 0, 2, "DDU_EGH_BASIC_1")
+      modbus_set_signal_update_frequency("DDU_EGH_BASIC_1", 50)
+      modbus_add_signal("192.168.1.252", 255, 1, 2, "DDU_EGH_STATUS_1")
+      modbus_set_signal_update_frequency("DDU_EGH_STATUS_1", 50)
+      modbus_add_signal("192.168.1.252", 255, 3, 2, "DDU_EGH_POS_HI_1")
+      modbus_set_signal_update_frequency("DDU_EGH_POS_HI_1", 50)
+      modbus_add_signal("192.168.1.252", 255, 4, 2, "DDU_EGH_POS_LO_1")
+      modbus_set_signal_update_frequency("DDU_EGH_POS_LO_1", 50)
+      modbus_add_signal("192.168.1.252", 255, 2049, 3, "DDU_EGH_CONTROL_1")
+      modbus_set_signal_update_frequency("DDU_EGH_CONTROL_1", 50)
+      modbus_add_signal("192.168.1.252", 255, 2050, 3, "DDU_EGH_FORCE_1")
+      modbus_set_signal_update_frequency("DDU_EGH_FORCE_1", 50)
+      modbus_add_signal("192.168.1.252", 255, 2051, 3, "DDU_EGH_TARGET_HI_1")
+      modbus_set_signal_update_frequency("DDU_EGH_TARGET_HI_1", 50)
+      modbus_add_signal("192.168.1.252", 255, 2052, 3, "DDU_EGH_TARGET_LO_1")
+      modbus_set_signal_update_frequency("DDU_EGH_TARGET_LO_1", 50)
+      global ddu_egh_linked = True
+      sleep(0.5)
+    end
+  end
+  def ddu_egh_write(word):
+    modbus_set_output_register("DDU_EGH_CONTROL_1", word, False)
+  end
+  def ddu_egh_intruder():
+    ddu_egh_fail("Another controller sent an EGH command (SCHUNK URCap daemon, Teleop or ur_cell). Stop it, then run again.")
+  end
+  def ddu_egh_bits():
+    local basic = integer_to_binary_list(ddu_egh_word("DDU_EGH_BASIC_1"))
+    if not basic[8]:
+      ddu_egh_fail("TURCK 192.168.1.252 port 1: no valid IO-Link data. Check the EGH cable and the gateway.")
+    end
+    return integer_to_binary_list(ddu_egh_word("DDU_EGH_STATUS_1"))
+  end
+  def ddu_egh_ready(bits):
+    if (not bits[8]) and (not bits[9]) and (not bits[10]):
+      ddu_egh_fail("EGH in ERROR. Acknowledge it, then run the program again.")
+    end
+    if (not bits[8]) or (not bits[9]) or bits[10]:
+      ddu_egh_fail("EGH not ready (maintenance or out of specification).")
+    end
+    if not bits[11]:
+      ddu_egh_fail("EGH not referenced. Enable it (acknowledge and reference) first.")
+    end
+  end
+  def ddu_egh_gap():
+    local hi = ddu_egh_word("DDU_EGH_POS_HI_1")
+    local lo = ddu_egh_word("DDU_EGH_POS_LO_1")
+    local sign = 1.0
+    if hi >= 32768:
+      sign = -1.0
+      hi = hi - 32768
+    end
+    local exponent = floor(hi / 128)
+    local position = 0.0
+    if exponent > 0:
+      position = sign * (1.0 + ((hi - exponent * 128) * 65536.0 + lo) / 8388608.0) * pow(2.0, exponent - 127)
+    end
+    if (exponent == 255) or (position < -5.0) or (position > 45.0):
+      ddu_egh_fail("Invalid EGH jaw position")
+    end
+    return 78 - 2.0 * position
+  end
+  def ddu_egh_flags(bits):
+    local f = 0
+    if bits[12]:
+      f = f + 1
+    end
+    if bits[13]:
+      f = f + 2
+    end
+    if bits[14]:
+      f = f + 4
+    end
+    return f
+  end
+  def ddu_egh_echo(value):
+    local i = 0
+    while i < 50:
+      local bits = ddu_egh_bits()
+      if bits[15] == value:
+        return True
+      end
+      sleep(0.02)
+      i = i + 1
+    end
+    ddu_egh_fail("EGH did not answer the command handshake.")
+  end
+  def ddu_egh_send(code, force):
+    local bits = ddu_egh_bits()
+    ddu_egh_ready(bits)
+    if bits[15]:
+      if ddu_egh_ours:
+        ddu_egh_intruder()
+      end
+      ddu_egh_write(2048)
+      ddu_egh_echo(False)
+    end
+    global ddu_egh_ours = True
+    global ddu_egh_before = ddu_egh_flags(ddu_egh_bits())
+    global ddu_egh_gap0 = ddu_egh_gap()
+    modbus_set_output_register("DDU_EGH_FORCE_1", force * 256, False)
+    modbus_set_output_register("DDU_EGH_TARGET_HI_1", 0, False)
+    modbus_set_output_register("DDU_EGH_TARGET_LO_1", 0, False)
+    ddu_egh_write(code * 256)
+    sleep(0.1)
+    global ddu_egh_execute = True
+    ddu_egh_write(32768 + code * 256)
+    ddu_egh_echo(True)
+    ddu_egh_write(code * 256)
+    global ddu_egh_execute = False
+    ddu_egh_echo(False)
+  end
+  def ddu_egh_start(kind, part):
+    ddu_egh_link()
+    local bits = ddu_egh_bits()
+    ddu_egh_ready(bits)
+    if bits[15]:
+      ddu_egh_write(2048)
+      ddu_egh_echo(False)
+      bits = ddu_egh_bits()
+    end
+    global ddu_egh_ours = True
+    if not ddu_egh_is(bits[12], bits[14], bits[13], ddu_egh_gap(), kind, part):
+      ddu_egh_fail("The gripper does not start as the path expects. Open or close it as the first target shows, then run again.")
+    end
+  end
+  def ddu_egh_begin(code, force):
+    ddu_egh_link()
+    ddu_egh_still()
+    ddu_egh_send(code, force)
+  end
+  def ddu_egh_finish(kind, part):
+    sleep(0.15)
+    local stable = 0
+    local i = 0
+    while i < 75:
+      local bits = ddu_egh_bits()
+      ddu_egh_ready(bits)
+      if bits[15]:
+        ddu_egh_intruder()
+      end
+      local gap = ddu_egh_gap()
+      local fresh = (ddu_egh_flags(bits) != ddu_egh_before) or (norm(gap - ddu_egh_gap0) > 2.0) or (i >= 15)
+      if (bits[12] or bits[14]) and fresh:
+        stable = stable + 1
+        if stable >= 2:
+          if not ddu_egh_is(bits[12], bits[14], bits[13], gap, kind, part):
+            ddu_egh_fail(ddu_egh_why(bits[12], bits[14], bits[13], gap, kind))
+          end
+          return True
+        end
+      else:
+        stable = 0
+      end
+      sleep(0.04)
+      i = i + 1
+    end
+    ddu_egh_send(8, 0)
+    ddu_egh_fail("Gripper step not confirmed in time. The EGH was stopped.")
+  end
+  EghWait000 = 0.8
+  EghWait001 = 0.8
+  set_tcp(Drawing_GripperOpenTcp)
+  set_payload(Drawing_GripperOpenWeight, Drawing_GripperOpenCog)
+  ddu_egh_start(2, 0)
+  movej([1.927, -0.6177, 1.466, -2.4259, -1.5709, -2.7714], a=12.5664, v=0.1571, r=DefaultZone)
+  movej([2.0769, -0.6579, 1.5506, -2.4702, -1.5724, -2.5523], a=12.5664, v=0.0476, r=DefaultZone)
+  ddu_egh_begin(3, 0)
+  sleep(EghWait000)
+  ddu_egh_finish(1, 0)
+  movej([2.0768, -0.8171, 1.5526, -2.3132, -1.5724, -2.5523], a=12.5664, v=0.0595, r=DefaultZone)
+  movej([2.0971, -0.8622, 1.8989, -2.6142, -1.5725, -2.5297], a=12.5664, v=0.0952, r=DefaultZone)
+  movej([2.0891, -1.0451, 1.9573, -2.4897, -1.5725, -2.5377], a=12.5664, v=0.0836, r=DefaultZone)
+  ddu_egh_begin(4, 2)
+  sleep(EghWait001)
+  ddu_egh_finish(2, 0)
+  ddu_egh_end()
+end

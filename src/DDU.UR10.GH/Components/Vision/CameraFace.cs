@@ -10,7 +10,7 @@ using Grasshopper.Kernel.Attributes;
 namespace DDU.UR10.GH.Components.Vision;
 
 /// <summary>The picture area under the component: QR code and PIN until a phone sends pictures, then a live thumbnail.</summary>
-public sealed partial class CameraComponent
+public sealed partial class PhoneCameraComponent
 {
     internal const int FaceWidth = 176;
     internal const int FaceHeight = 196;
@@ -162,11 +162,11 @@ public sealed partial class CameraComponent
 }
 
 /// <summary>Component attributes with the face below the usual body.</summary>
-internal sealed class CameraAttributes(CameraComponent owner) : GH_ComponentAttributes(owner)
+internal sealed class CameraAttributes(PhoneCameraComponent owner) : GH_ComponentAttributes(owner)
 {
     RectangleF _face;
 
-    new CameraComponent Owner => (CameraComponent)base.Owner;
+    new PhoneCameraComponent Owner => (PhoneCameraComponent)base.Owner;
 
     protected override void Layout()
     {
@@ -175,7 +175,7 @@ internal sealed class CameraAttributes(CameraComponent owner) : GH_ComponentAttr
         LayoutInputParams(Owner, box);
         LayoutOutputParams(Owner, box);
         RectangleF bounds = LayoutBounds(Owner, box);
-        float needed = CameraComponent.FaceWidth + 8;
+        float needed = PhoneCameraComponent.FaceWidth + 8;
         if (bounds.Width < needed)
         {
             float extra = needed - bounds.Width;
@@ -185,9 +185,9 @@ internal sealed class CameraAttributes(CameraComponent owner) : GH_ComponentAttr
             bounds = LayoutBounds(Owner, box);
         }
         m_innerBounds = box;
-        _face = new RectangleF(bounds.X + (bounds.Width - CameraComponent.FaceWidth) / 2, bounds.Bottom + 2,
-            CameraComponent.FaceWidth, CameraComponent.FaceHeight);
-        bounds.Height += CameraComponent.FaceHeight + 6;
+        _face = new RectangleF(bounds.X + (bounds.Width - PhoneCameraComponent.FaceWidth) / 2, bounds.Bottom + 2,
+            PhoneCameraComponent.FaceWidth, PhoneCameraComponent.FaceHeight);
+        bounds.Height += PhoneCameraComponent.FaceHeight + 6;
         Bounds = bounds;
     }
 

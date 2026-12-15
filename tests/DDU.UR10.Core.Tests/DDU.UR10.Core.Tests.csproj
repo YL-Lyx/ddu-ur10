@@ -13,6 +13,13 @@
     <ProjectReference Include="..\..\tools\DDU.UR10.AgentRelay\DDU.UR10.AgentRelay.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <ItemGroup>
+    <!-- RelayTests start the relay of the same configuration (artifacts/plugin/<Configuration>). -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>PluginDir</_Parameter1>
+      <_Parameter2>$(PluginOutDir)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
     <!-- Reference values from the ROS Python code (Data/limits_ref.py, run in WSL). -->
     <None Include="Data\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

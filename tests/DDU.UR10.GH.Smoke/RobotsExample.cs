@@ -39,7 +39,49 @@ internal static partial class Smoke
         "Recorded targets go to Create Program. Show Program Simulation to preview them.\n\n" + AgentNotes;
 
     // Extract only passive mesh data from the tutorial. Never load its Remote, scripts or commands.
-    static void RobotsExample(string source, string destination)
+    /// <summary>
+    /// A PC without %APPDATA%\DDU_UR10\cells (any student's PC) and a damaged profile, in scratch folders: Ginger's
+    /// profile is written on first use, and EGH Gripper's Tool always reaches UR Teleop, so a profile problem shows on
+    /// the gripper only instead of failing every component after it. The user's own cells folder is not touched.
+    /// </summary>
+    static void NewPcProfile(GH_Document doc, GH_Component gripper, GH_Component teleop)
+    {
+        string? before = Environment.GetEnvironmentVariable("DDU_UR10_CELLS");
+        string scratch = Path.Combine(Path.GetTempPath(), "ddu-smoke-cells-" + Guid.NewGuid().ToString("N"));
+        void Again()
+        {
+            gripper.ExpireSolution(false);
+            teleop.ExpireSolution(false);
+            Solve(doc);
+        }
+        try
+        {
+            string newPc = Path.Combine(scratch, "new-pc");
+            Environment.SetEnvironmentVariable("DDU_UR10_CELLS", newPc);
+            Again();
+            Check(gripper.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 0 && Out(gripper, 1).Count == 1
+                  && File.Exists(Path.Combine(newPc, "Ginger.json")),
+                $"new PC: Ginger profile written on first use, EGH Gripper sends its Tool ({Messages(gripper)})");
+            Check(teleop.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 0 && Out(teleop, 0).Count == 1,
+                $"new PC: UR Teleop gets the Tool, no error ({Messages(teleop)})");
+
+            string damaged = Path.Combine(scratch, "damaged");
+            Directory.CreateDirectory(damaged);
+            File.WriteAllText(Path.Combine(damaged, "Ginger.json"), "{ not a cell file");
+            Environment.SetEnvironmentVariable("DDU_UR10_CELLS", damaged);
+            Again();
+            Check(gripper.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 1 && Out(gripper, 1).Count == 1,
+                "damaged profile: EGH Gripper reports it and still sends its Tool");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DDU_UR10_CELLS", before);
+            try { Directory.Delete(scratch, true); } catch (IOException) { }
+            Again();
+        }
+    }
+
+    static void RobotsExample(string source, string destination, string? recording = null)
     {
         if (Path.GetFullPath(source).Equals(Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a separate example path.");
@@ -100,7 +142,7 @@ internal static partial class Smoke
             doc.AddObject(g, false);
         }
 
-        Panel("Notes", 40, 40, 360, 470, RobotsNotes);
+        if (recording == null) Panel("Notes", 40, 40, 360, 470, RobotsNotes);
 
         // 1 Robot and tools (Robots)
         var name = Place(new Param_String { NickName = "Robot name" }, 470, 90);
@@ -134,6 +176,12 @@ internal static partial class Smoke
             return c;
         }
         var open = Tool(43, "Open", 200);
+        if (recording != null)
+        {
+            robot.Hidden = open.Hidden = true;
+            EghExample(doc, recording, destination, robot, open, Native);
+            return;
+        }
         var close = Tool(44, "Close", 330);
         robot.Hidden = open.Hidden = close.Hidden = true;
         Group("1  Robot and gripper tools (Robots)", Color.FromArgb(150, 200, 200, 200), name, robot, open, close);
@@ -215,6 +263,7 @@ internal static partial class Smoke
         string agentStatus = Out(agent, 0) is [GH_String ast] ? ast.Value : "";
         Check(agent.Message == "Read" && agent.RuntimeMessageLevel == GH_RuntimeMessageLevel.Blank && agentStatus.Contains("found in this document"),
             $"Agent Connector: Read, finds UR Teleop without a wire, no warning or error ({agent.Message}, {agent.RuntimeMessageLevel})");
+        NewPcProfile(doc, gr, tele);
         if (failures != 0) return;
         doc.RemoveObject(kin, false);
 
@@ -278,11 +327,25 @@ internal static partial class Smoke
         foreach (var w in Out(program, 3)) Console.WriteLine("Robots warning: " + w);
         var tools = Out(rec, 0).Select(t => t.ScriptVariable()).Select(t => t.GetType().GetProperty("Tool")?.GetValue(t))
             .Select(t => t?.GetType().GetProperty("Name")?.GetValue(t)?.ToString()).ToArray();
-        Check(tools is ["Drawing_GripperOpen", "Drawing_GripperClose"], $"recorded tools {string.Join(", ", tools)}");
+        Check(tools is ["Drawing_GripperClose", "Drawing_GripperClose"], $"recorded tools {string.Join(", ", tools)}");
         Check(session != null && tele.Session == session, "same session across tool changes");
         Check(Out(rec, 0).Count == 2 && Out(rec, 1).Count == 2, "two recorded targets and widths");
         Check(Out(program, 0).Count == 1 && Out(program, 3).Count == 0 && Out(program, 4).Count == 0 && Out(simulation, 0).Count >= 8,
             "Create Program and Program Simulation");
+
+        rec.Export = EghExport.UrCap102;
+        rec.ExpireSolution(false);
+        Solve(doc);
+        var export = string.Join("\n", Out(program, 1).Cast<GH_String>().Select(item => item.Value));
+        int closeAt = export.IndexOf("ddu_egh_begin(4, ", StringComparison.Ordinal);
+        Check(export.Split("ddu_egh_begin(4, ").Length == 2 && !export.Contains("ddu_egh_begin(3, ")
+              && export.Contains("ddu_egh_finish(2, 0)") && export.IndexOf("ddu_egh_start(1, 0)", StringComparison.Ordinal) is > 0 and var first
+              && first < export.IndexOf("movej(", StringComparison.Ordinal)
+              && export.LastIndexOf("movej(", StringComparison.Ordinal) < closeAt
+              && Out(simulation, 0).Count == 8, "live Sim recording: open start, one close on nothing after arrival, still animates");
+        rec.Export = EghExport.Preview;
+        rec.ExpireSolution(false);
+        Solve(doc);
 
         // The Agent Connector on the Sim session (connector.json is in the smoke run's temporary folder).
         try

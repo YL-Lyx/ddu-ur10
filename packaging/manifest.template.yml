@@ -1,0 +1,32 @@
+# Yak manifest template. Build-Package.ps1 fills in {{VERSION}} and writes manifest.yml into the staging folder;
+# yak build adds nothing else. Fields: https://developer.rhino3d.com/guides/yak/the-package-manifest/
+# Reviewed for release 0.2.0 (2026-12-15). Every claim below must stay true for the files it ships with.
+name: DDU-UR10
+version: {{VERSION}}
+authors:
+- DDU
+description: >
+  Grasshopper components for DDU's two UR10 CB3 robot cells with a SCHUNK EGH 80 gripper:
+  DualSense teleoperation, live robot and gripper display, gripper actions and recorded targets
+  for the native Robots (visose) Program and Simulation, a phone camera with calibration,
+  Vision 2D and 3D components (detection, object pose, grasp planning) and an Agent Connector
+  for Claude or Codex.
+
+
+  Requires Robots 2.x, installed separately from the Package Manager, and Rhino {{MIN_RHINO}} or later
+  on Windows. The vision model and calibration components also need the optional DDU-UR10-Vision
+  package (ONNX Runtime and OpenCV); models are downloaded inside Grasshopper. Made for DDU's own
+  cells: it checks the robot model and asks before any real connection. Simulation and code generation only are verified for this release; real robot and
+  gripper operation must be commissioned on site.
+keywords:
+- ddu
+- ur10
+- universal-robots
+- teleoperation
+- dualsense
+- schunk
+- egh
+- robots
+- vision
+- guid:7bca7486-65bb-4bbe-87c0-721d47a71690
+icon: icon.png

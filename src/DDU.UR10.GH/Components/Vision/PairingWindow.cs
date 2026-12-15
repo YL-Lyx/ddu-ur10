@@ -18,14 +18,14 @@ internal sealed class PairingWindow : Form
 {
     static PairingWindow? open;
 
-    readonly CameraComponent _owner;
+    readonly PhoneCameraComponent _owner;
     readonly UITimer _timer;
     string _key = "";
 
-    PairingWindow(CameraComponent owner)
+    PairingWindow(PhoneCameraComponent owner)
     {
         _owner = owner;
-        Title = "DDU Camera: pair a phone";
+        Title = "Phone Camera: pair a phone";
         Resizable = true;
         Padding = new Padding(16);
         BackgroundColor = Colors.White;
@@ -40,7 +40,7 @@ internal sealed class PairingWindow : Form
         Rebuild();
     }
 
-    public static void ShowFor(CameraComponent owner)
+    public static void ShowFor(PhoneCameraComponent owner)
     {
         if (open is not null && open._owner == owner)
         {
@@ -85,11 +85,11 @@ internal sealed class PairingWindow : Form
         }
         layout.Items.Add(new Label
         {
-            Text = "Or open the address above and enter  " + CameraComponent.FormatPin(hub.Pin),
+            Text = "Or open the address above and enter  " + PhoneCameraComponent.FormatPin(hub.Pin),
             Font = new Font(SystemFont.Bold, 14),
             TextAlignment = TextAlignment.Center,
         });
-        layout.Items.Add(new Label { Text = CameraComponent.Hint(hub), Wrap = WrapMode.Word, Width = 520, TextColor = Colors.DimGray });
+        layout.Items.Add(new Label { Text = PhoneCameraComponent.Hint(hub), Wrap = WrapMode.Word, Width = 520, TextColor = Colors.DimGray });
         Content = new Scrollable { Content = layout, Border = BorderType.None };
     }
 

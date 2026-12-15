@@ -33,6 +33,8 @@ public sealed class AgentConnectorComponent : GH_Component
     TeleopHandle? teleop;
     string teleopSource = "";
     bool running;
+    /// <summary>Ctrl+E state as <see cref="AgentService"/> sees it; read and written only under its lock.</summary>
+    internal bool SwitchedOff;
     bool directGranted, directAsked, directDeclined, asking;
     bool fromFile;
     GH_Document? watched;
@@ -344,6 +346,7 @@ public sealed class AgentConnectorComponent : GH_Component
         set
         {
             base.Locked = value;
+            AgentService.SwitchOff(this, value);
             if (value)
             {
                 AgentService.Release(this);
@@ -631,6 +634,10 @@ internal static class AgentService
     {
         lock (Gate)
         {
+            // A solution that started before Ctrl+E may still be running on another thread (hosts without a UI thread,
+            // such as headless Rhino.Inside, run tool calls and their solutions on server threads): it must not start
+            // the server again after Disable.
+            if (c.SwitchedOff) return "Agent Connector: disabled (Ctrl+E). Enable it to start again.";
             if (owner is not null && !ReferenceEquals(owner, c))
             {
                 string where = owner.OnPingDocument()?.DisplayName ?? "another document";
@@ -655,6 +662,12 @@ internal static class AgentService
             owner = c;
             return null;
         }
+    }
+
+    /// <summary>Records Ctrl+E (Disable) under the server lock, before <see cref="Release"/>.</summary>
+    public static void SwitchOff(AgentConnectorComponent c, bool off)
+    {
+        lock (Gate) c.SwitchedOff = off;
     }
 
     public static void Release(AgentConnectorComponent c)

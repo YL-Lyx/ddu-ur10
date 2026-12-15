@@ -186,6 +186,34 @@ public static class CertificateTests
         finally { Directory.Delete(dir, true); }
     }
 
+    static int StoredCameraCas()
+    {
+        int n = 0;
+        foreach (var location in new[] { StoreLocation.CurrentUser, StoreLocation.LocalMachine })
+        {
+            using var store = new X509Store(StoreName.CertificateAuthority, location);
+            store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
+            n += store.Certificates.Count(c => c.Subject.StartsWith("CN=" + Certificates.CaNamePrefix, StringComparison.Ordinal));
+        }
+        return n;
+    }
+
+    /// <summary>Regression: the TLS context must never add the local CA to a Windows certificate store.</summary>
+    [Test]
+    public static void ContextLeavesTheWindowsCertificateStoresAlone()
+    {
+        int before = StoredCameraCas();
+        string dir = TempDir();
+        try
+        {
+            var certs = new Certificates(dir);
+            certs.ContextFor(new[] { IPAddress.Parse("192.168.1.50") });
+            certs.ContextFor(new[] { IPAddress.Parse("172.16.0.5"), IPAddress.Parse("10.0.0.7") });
+        }
+        finally { Directory.Delete(dir, true); }
+        Assert.Equal(before, StoredCameraCas(), "camera CAs in the Windows CA stores");
+    }
+
     [Test]
     public static void NewAddressReissuesAndKeepsTheOldOne()
     {
@@ -225,7 +253,7 @@ public static class FirewallTests
     }
 }
 
-public static class PosedFrameTests
+public static class CameraImageTests
 {
     static CameraFrame FrameAt(long captured) => new()
     {
@@ -255,14 +283,14 @@ public static class PosedFrameTests
     {
         long t0 = DDU.UR10.Core.Time.MonoClock.Now;
         var h = History(t0, 2.0, moveAfter: 99, speed: 0);
-        var mount = DDU.UR10.Core.Kinematics.Pose.Translation(0, 0, 0.1);
-        var p = PosedFrame.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(1.0)), h, mount);
+        var handEye = DDU.UR10.Core.Kinematics.Pose.Translation(0, 0, 0.1);
+        var p = CameraImage.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(1.0)), h, handEye);
         Assert.True(p.Joints is not null, "joints");
         Assert.Equal(true, p.Still, "still");
         Assert.False(p.CalibratedFlange, "nominal kinematics without a calibrated flange pose");
         var flange = DDU.UR10.Core.Kinematics.UR10Kinematics.Forward(p.Joints!);
         var cam = p.Camera!.Value;
-        var expected = flange * mount;
+        var expected = flange * handEye;
         Assert.Near(expected.X, cam.X, 1e-9, "camera x");
         Assert.Near(expected.Z, cam.Z, 1e-9, "camera z");
     }
@@ -272,11 +300,11 @@ public static class PosedFrameTests
     {
         long t0 = DDU.UR10.Core.Time.MonoClock.Now;
         var h = History(t0, 2.0, moveAfter: 0.8, speed: 0.05);
-        var p = PosedFrame.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(1.0)), h, null);
+        var p = CameraImage.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(1.0)), h, null);
         Assert.Equal(false, p.Still, "moving 0.2 s before capture");
-        Assert.True(p.Camera is null, "no mount, no camera pose");
+        Assert.True(p.Camera is null, "no hand-eye, no camera pose");
         // The arm stops moving only after the capture: the window lies in the past, so it is still at 0.7 s.
-        var early = PosedFrame.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(0.75)), h, null);
+        var early = CameraImage.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(0.75)), h, null);
         Assert.Equal(true, early.Still, "still before the move");
     }
 
@@ -285,10 +313,10 @@ public static class PosedFrameTests
     {
         long t0 = DDU.UR10.Core.Time.MonoClock.Now;
         var h = History(t0, 1.0, moveAfter: 99, speed: 0);
-        var p = PosedFrame.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(1.5)), h, null);
+        var p = CameraImage.Locate(FrameAt(t0 + DDU.UR10.Core.Time.MonoClock.FromSeconds(1.5)), h, null);
         Assert.True(p.Joints is null, "no joints after the history ends");
         Assert.Equal(null, p.Still, "still unknown");
-        var none = PosedFrame.Locate(FrameAt(t0), null, null);
+        var none = CameraImage.Locate(FrameAt(t0), null, null);
         Assert.True(none.Joints is null && none.Still is null && none.Camera is null, "no history");
     }
 }

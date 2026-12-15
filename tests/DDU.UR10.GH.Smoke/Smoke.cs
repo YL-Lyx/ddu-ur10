@@ -28,8 +28,11 @@ internal static partial class Smoke
         Console.WriteLine($"  {(ok ? "pass" : "FAIL")}  {what}");
     }
 
-    public static int Run(string[] args, string robotsDir)
+    static string pluginFolder = "";
+
+    public static int Run(string[] args, string robotsDir, string pluginDir)
     {
+        pluginFolder = pluginDir;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         // Agent Connectors start when a definition opens: never touch the user's real connector.json.
         string agentDir = Path.Combine(Path.GetTempPath(), "ddu-smoke-agent-" + Guid.NewGuid().ToString("N"));
@@ -38,7 +41,8 @@ internal static partial class Smoke
         using var core = new RhinoCore(["/nosplash"], WindowStyle.NoWindow);
         if (args.Length >= 2 && args[0] == "--write-example") return Example.Write(args[1]);
         Console.WriteLine($"Rhino {RhinoApp.Version} started headless in {sw.ElapsedMilliseconds} ms");
-        if (!args.Contains("--no-robots"))
+        noRobots = args.Contains("--no-robots");
+        if (!noRobots)
         {
             try
             {
@@ -51,10 +55,15 @@ internal static partial class Smoke
         try
         {
             if (args is ["--robots-example", var source, var dest]) RobotsExample(source, dest);
+            else if (args is ["--egh-example", var tutorial, var record, var example]) RobotsExample(tutorial, example, record);
             else if (args is ["--add-agent", var gh, var output]) AddAgentTo(gh, output);
+            else if (args is ["--teleop-notes", var teleop, var teleopOut]) TeleopNotes(teleop, teleopOut);
+            else if (args is ["--check-definition", var definition]) CheckDefinition(definition, null);
+            else if (args is ["--check-definition", var definition2, var prefix]) CheckDefinition(definition2, prefix);
             else if (args.Contains("--agent")) Agent();
             else
             {
+                InstallChecks();
                 Body(RobotsBridge.Current is not null);
                 Agent();
             }
@@ -65,9 +74,60 @@ internal static partial class Smoke
             Console.WriteLine("  FAIL  unexpected " + e);
         }
         try { if (Directory.Exists(agentDir)) Directory.Delete(agentDir, true); } catch (Exception) { }
+        LoadedFrom();
         Console.WriteLine($"{passes} passed, {failures} failed ({sw.ElapsedMilliseconds} ms)");
         return failures == 0 ? 0 : 1;
     }
+
+    /// <summary>Where every DDU and Robots assembly came from. Release checks need to know that the tested copy is the
+    /// packaged one, and a second copy of the same assembly (e.g. from a Grasshopper developer folder) is a failure.</summary>
+    static void LoadedFrom()
+    {
+        var loaded = AppDomain.CurrentDomain.GetAssemblies()
+            .Where(a => a.GetName().Name is { } n && (n.StartsWith("DDU", StringComparison.Ordinal) || n.StartsWith("Robots", StringComparison.Ordinal)))
+            .Where(a => a.GetName().Name != "DDU.UR10.GH.Smoke")
+            .Select(a => (Name: a.GetName().Name!, Version: a.GetName().Version, Location: a.IsDynamic ? "(dynamic)" : a.Location))
+            .OrderBy(a => a.Name).ToList();
+        foreach (var a in loaded) Console.WriteLine($"    loaded {a.Name} {a.Version} from {a.Location}");
+        var twice = loaded.GroupBy(a => a.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        Check(twice.Count == 0, "each DDU and Robots assembly is loaded once" + (twice.Count > 0 ? ": twice " + string.Join(", ", twice) : ""));
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pluginFolder)) + Path.DirectorySeparatorChar;
+        var elsewhere = loaded.Where(a => a.Name.StartsWith("DDU", StringComparison.Ordinal)
+                                          && !a.Location.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                              .Select(a => a.Name).ToList();
+        Check(elsewhere.Count == 0, "every DDU assembly comes from the plugin folder"
+                                    + (elsewhere.Count > 0 ? ": not " + string.Join(", ", elsewhere) : ""));
+        if (noRobots)
+        {
+            // A PC without Robots cannot be faked once Grasshopper loads its libraries: on a PC that has Robots it
+            // appears then. Required: nothing of ours pulls it in, and the plain-data checks above ran before that.
+            Check(RobotsLoadedBy is null or "Grasshopper's library loader",
+                "--no-robots: Robots was not loaded by DDU code" + (RobotsLoadedBy is null ? " (never loaded)" : $" (later loaded by {RobotsLoadedBy}, as installed on this PC)"));
+        }
+    }
+
+    /// <summary>Second copies (package + developer folder, user + all users) are found; the loaded copy is not.</summary>
+    static void InstallChecks()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ddu-install-check-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string package = Path.Combine(root, "packages", "8.0", "DDU-UR10"), dev = Path.Combine(root, "dev folder ü");
+            Directory.CreateDirectory(Path.Combine(package, "0.1.0"));
+            Directory.CreateDirectory(dev);
+            string packaged = Path.Combine(package, "0.1.0", InstallCheck.FileName), manual = Path.Combine(dev, InstallCheck.FileName);
+            File.WriteAllText(packaged, "");
+            Check(InstallCheck.OtherCopies(packaged, [package], [dev]).Count == 0, "install check: one copy, nothing reported");
+            File.WriteAllText(manual, "");
+            var others = InstallCheck.OtherCopies(packaged, [package], [dev, "", Path.Combine(root, "missing")]);
+            Check(others.Count == 1 && others[0] == Path.GetFullPath(manual), "install check: a developer-folder copy next to the package is reported");
+            Check(InstallCheck.Describe(packaged, others).Contains("Package Manager"), "install check: the message says how to keep one");
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
+    static bool noRobots;
+    internal static string? RobotsLoadedBy;
 
     static T Add<T>(GH_Document doc, T obj) where T : IGH_DocumentObject
     {

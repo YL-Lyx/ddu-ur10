@@ -1,0 +1,8 @@
+DDU-UR10 - third-party notices
+
+This package contains only DDU-UR10's own files. It bundles no third-party code.
+
+Installed separately, not part of this package:
+- Rhino 8 / Rhino 9 and Grasshopper (Robert McNeel & Associates)
+- Robots 2.x (https://github.com/visose/Robots), installed with the Rhino Package Manager
+- the .NET runtime that Rhino uses

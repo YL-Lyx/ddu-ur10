@@ -13,13 +13,13 @@ namespace DDU.UR10.Vision.Tests;
 /// </summary>
 internal static class RobotCameraCheck
 {
-    // Ginger's phone mount as solved by solve_views.py (~/.phone_vision/grasp/solved.npz, 2026-12): camera in the tool
+    // Ginger's hand-eye (phone camera on the gripper) as solved by solve_views.py (~/.phone_vision/grasp/solved.npz, 2026-12): camera in the tool
     // frame (TCP 187.5 mm along the flange z axis), rotation R0 * Rodrigues(rv), place in mm.
     static readonly double[] RotationVector = [0.0719, 0.2037, -0.0307];
     static readonly double[] PlaceMm = [46.8345, -86.98, -25.8249];
     const double TcpMetres = 0.1875;
 
-    public static Pose GingerMount()
+    public static Pose GingerHandEye()
     {
         var r0 = new Pose(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0);
         var rv = Pose.FromUrPose([0, 0, 0, RotationVector[0], RotationVector[1], RotationVector[2]]);
@@ -39,7 +39,7 @@ internal static class RobotCameraCheck
         hub.Start();
         using var reader = new RtdeReader(ip);
         reader.Start();
-        var mount = GingerMount();
+        var handEye = GingerHandEye();
         var tcp = Pose.Translation(0, 0, TcpMetres);
         int located = 0, withJoints = 0, still = 0;
         var end = DateTime.UtcNow.AddSeconds(seconds);
@@ -60,7 +60,7 @@ internal static class RobotCameraCheck
                 continue;
             }
             lastSeq = frame.Seq;
-            var posed = PosedFrame.Locate(frame, reader.History, mount);
+            var posed = CameraImage.Locate(frame, reader.History, handEye);
             located++;
             var (first, last) = reader.History.Range;
             double behind = MonoClock.ToSeconds(last - frame.Captured) * 1000;

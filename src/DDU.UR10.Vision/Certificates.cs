@@ -17,6 +17,8 @@ public sealed class Certificates
 {
     private static readonly string[] PrivateNets = { "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "192.0.0.0/24" };
     private const string ConstraintDns = "ddu-ur10-camera.invalid";
+    /// <summary>Common name of the local CA, followed by a random suffix since this release.</summary>
+    internal const string CaNamePrefix = "DDU UR10 Camera Local CA";
     private const int MaxAddresses = 12;
     private const int ServerDays = 390;    // iOS refuses longer validity
     private const int CaDays = 3650;
@@ -66,8 +68,12 @@ public sealed class Certificates
 
             _server?.Dispose();
             _server = LoadServer();
-            using var ca = X509Certificate2.CreateFromPem(File.ReadAllText(P("ca.crt")));
-            _context = SslStreamCertificateContext.Create(_server, new X509Certificate2Collection(new X509Certificate2(ca.RawData)), offline: true);
+            // Leaf only. The phone already holds the CA (installed from /ca.crt), so TLS does not need it on the wire.
+            // Passing the CA as an "intermediate" made .NET on Windows add it to the machine or user
+            // Intermediate Certification Authorities store whenever the chain did not build (it never does: the CA is
+            // not a trusted root). That silently changed the Windows certificate store on every new CA, and once many
+            // same-named CAs piled up there, chain building failed at random ("unknown chain building error").
+            _context = SslStreamCertificateContext.Create(_server, additionalCertificates: null, offline: true);
             return _context;
         }
     }
@@ -101,7 +107,11 @@ public sealed class Certificates
         }
 
         var caKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var name = new X500DistinguishedName("CN=DDU UR10 Camera Local CA");
+        // A random suffix keeps every CA's name unique. Windows picks issuers by name first, so CAs that share one name
+        // (left in the certificate stores by earlier versions, see ContextFor) can make chain building fail.
+        // Existing ca.crt files keep their old name, so phones that already trust them keep working.
+        string suffix = Convert.ToHexString(RandomNumberGenerator.GetBytes(4));
+        var name = new X500DistinguishedName("CN=" + CaNamePrefix + " " + suffix);
         var request = new CertificateRequest(name, caKey, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(

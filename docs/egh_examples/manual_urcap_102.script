@@ -1,0 +1,139 @@
+# DDU UR10 EGH example: SCHUNK URCap 1.0.2 (XML-RPC daemon on 127.0.0.1:40408)
+# Written by Grasshopper + Robots 2.4.6 from DDU_UR10_EGH_Manual.gh (Gap 0, 78, 78, 78, 0; force 50 %).
+# Ran in URSim CB3 3.15.8 against a mock. NOT run on Ginger: see docs/egh_hardware.md first.
+def Program():
+  Drawing_GripperOpenTcp = p[0, 0, 0.1875, 0, 0, 3.14159]
+  Drawing_GripperOpenWeight = 0.95
+  Drawing_GripperOpenCog = [0, 0, 0.1875]
+  Speed000 = 0.05
+  DefaultZone = 0
+  # DDU EGH 80 · SCHUNK EGH URCap 1.0.2 · XML-RPC daemon http://127.0.0.1:40408/RPC2 on the controller
+  ddu_egh = rpc_factory("xmlrpc", "http://127.0.0.1:40408/RPC2")
+  global ddu_egh_linked = False
+  def ddu_egh_end():
+    global ddu_egh_linked = False
+  end
+  def ddu_egh_fail(reason):
+    textmsg("DDU EGH: ", reason)
+    popup(reason, title="DDU EGH", error=True, blocking=True)
+    halt
+  end
+  def ddu_egh_is(s, b, e, gap, kind, part):
+    if kind == 1:
+      return s and e and (gap >= 76)
+    elif kind == 2:
+      return b and (gap <= 1)
+    end
+    return s and b and (not e) and (norm(gap - part) <= 3)
+  end
+  def ddu_egh_why(s, b, e, gap, kind):
+    if kind == 1:
+      return "Release not confirmed: the jaws did not reach the open end stop."
+    elif kind == 2:
+      if s and b and (gap > 1):
+        return "A part is between the jaws, but this step closes on nothing. Use the part width to grip it."
+      end
+      return "Close not confirmed: the jaws did not close."
+    end
+    if b and (gap <= 1):
+      return "Grip failed: the jaws closed on nothing. Check the part."
+    elif s and b and (not e):
+      return "Grip failed: holding a part of the wrong width. Check the part."
+    end
+    return "Grip not confirmed: the jaws did not stop on a part."
+  end
+  def ddu_egh_still():
+    local i = 0
+    while not is_steady():
+      if i >= 100:
+        ddu_egh_fail("The arm is still moving at the gripper target. Use Zone 0.")
+      end
+      sleep(0.02)
+      i = i + 1
+    end
+  end
+  def ddu_egh_ready():
+    if not ddu_egh.is_connected():
+      ddu_egh_fail("SCHUNK EGH URCap: the gripper is not connected. Connect it in the installation tab.")
+    end
+    if ddu_egh.getActStatus() != 3:
+      ddu_egh_fail("EGH not ready (error, maintenance or out of specification). Acknowledge it in the SCHUNK URCap.")
+    end
+    if not ddu_egh.get_Referenced():
+      ddu_egh_fail("EGH not referenced. Reference it in the SCHUNK URCap first.")
+    end
+    if not ddu_egh_linked:
+      ddu_egh.resetPrgBreak()
+      global ddu_egh_linked = True
+    end
+  end
+  def ddu_egh_gap():
+    return 78 - 2.0 * ddu_egh.get_CurrentPosition()
+  end
+  def ddu_egh_start(kind, part):
+    ddu_egh_ready()
+    if ddu_egh.isCmdActive():
+      ddu_egh_fail("Another EGH command is still running.")
+    end
+    if not ddu_egh_is(ddu_egh.isSuccess(), ddu_egh.isBlocked(), ddu_egh.isEndStop(), ddu_egh_gap(), kind, part):
+      ddu_egh_fail("The gripper does not start as the path expects. Open or close it as the first target shows, then run again.")
+    end
+  end
+  def ddu_egh_begin(code, force):
+    ddu_egh_ready()
+    ddu_egh_still()
+    if ddu_egh.isCmdActive():
+      ddu_egh_fail("Another EGH command is still running.")
+    end
+    if code == 3:
+      ddu_egh.cmdRelease(0)
+    else:
+      ddu_egh.set_DesiredPosition(1.0)
+      ddu_egh.cmdGrip(0, 0, force)
+    end
+  end
+  def ddu_egh_finish(kind, part):
+    sleep(0.15)
+    local stable = 0
+    local i = 0
+    while i < 75:
+      ddu_egh_ready()
+      if not ddu_egh.isCmdActive():
+        stable = stable + 1
+        if stable >= 2:
+          local s = ddu_egh.isSuccess()
+          local b = ddu_egh.isBlocked()
+          local e = ddu_egh.isEndStop()
+          local gap = ddu_egh_gap()
+          if not ddu_egh_is(s, b, e, gap, kind, part):
+            ddu_egh_fail(ddu_egh_why(s, b, e, gap, kind))
+          end
+          return True
+        end
+      else:
+        stable = 0
+      end
+      sleep(0.04)
+      i = i + 1
+    end
+    ddu_egh.cmdStop()
+    ddu_egh_fail("Gripper step not confirmed in time. The EGH was stopped.")
+  end
+  EghWait000 = 0.8
+  EghWait001 = 0.8
+  set_tcp(Drawing_GripperOpenTcp)
+  set_payload(Drawing_GripperOpenWeight, Drawing_GripperOpenCog)
+  ddu_egh_start(2, 0)
+  movej([1.927, -0.6177, 1.466, -2.4259, -1.5709, -2.7714], a=12.5664, v=0.1571, r=DefaultZone)
+  movej([2.0769, -0.6579, 1.5506, -2.4702, -1.5724, -2.5523], a=12.5664, v=0.0476, r=DefaultZone)
+  ddu_egh_begin(3, 0)
+  sleep(EghWait000)
+  ddu_egh_finish(1, 0)
+  movej([2.0768, -0.8171, 1.5526, -2.3132, -1.5724, -2.5523], a=12.5664, v=0.0595, r=DefaultZone)
+  movej([2.0971, -0.8622, 1.8989, -2.6142, -1.5725, -2.5297], a=12.5664, v=0.0952, r=DefaultZone)
+  movej([2.0891, -1.0451, 1.9573, -2.4897, -1.5725, -2.5377], a=12.5664, v=0.0836, r=DefaultZone)
+  ddu_egh_begin(4, 2)
+  sleep(EghWait001)
+  ddu_egh_finish(2, 0)
+  ddu_egh_end()
+end
