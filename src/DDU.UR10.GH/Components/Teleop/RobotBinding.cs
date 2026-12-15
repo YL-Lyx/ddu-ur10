@@ -35,14 +35,17 @@ internal sealed record RobotBinding(RobotsBridge Api, object System, string Name
     internal static RobotsBridge RequireApi() => RobotsBridge.Current ??
         throw new ArgumentException("Load Robots 2.4.6 first. " + RobotsBridge.Status);
 
+    /// <summary>The cell profile (%APPDATA%\DDU_UR10\cells\&lt;name&gt;.json) of a Robots system name; null if none.</summary>
+    internal static string? ProfileName(string robot) => robot switch
+    {
+        "DDU-UR10-Ginger" => "Ginger",
+        "DDU-UR10-Fred" => "Fred",
+        _ => null
+    };
+
     internal static CellConfig Profile(string name, TeleopMode mode)
     {
-        string? profile = name switch
-        {
-            "DDU-UR10-Ginger" => "Ginger",
-            "DDU-UR10-Fred" => "Fred",
-            _ => null
-        };
+        string? profile = ProfileName(name);
         if (profile != null && File.Exists(Path.Combine(CellConfig.CellsFolder, profile + ".json")))
         {
             var c = CellConfig.LoadByName(profile);

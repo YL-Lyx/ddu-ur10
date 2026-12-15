@@ -290,15 +290,17 @@ internal static partial class Smoke
         Check(Out(program, 0).Count == 1 && Out(program, 3).Count == 0 && Out(program, 4).Count == 0 && Out(simulation, 0).Count >= 8,
             "Create Program and Program Simulation");
 
-        rec.DirectEgh = false;
-        rec.ExportEgh = true;
+        rec.Export = EghExport.UrCap102;
         rec.ExpireSolution(false);
         Solve(doc);
         var export = string.Join("\n", Out(program, 1).Cast<GH_String>().Select(item => item.Value));
-        Check(export.Split(".cmdGrip(").Length == 2 && !export.Contains(".cmdRelease(")
-              && export.LastIndexOf("movej(", StringComparison.Ordinal) < export.IndexOf(".cmdGrip(", StringComparison.Ordinal)
-              && Out(simulation, 0).Count == 8, "live Sim recording exports one post-arrival grip and still animates");
-        rec.ExportEgh = false;
+        int closeAt = export.IndexOf("ddu_egh_begin(4, ", StringComparison.Ordinal);
+        Check(export.Split("ddu_egh_begin(4, ").Length == 2 && !export.Contains("ddu_egh_begin(3, ")
+              && export.Contains("ddu_egh_finish(2, 0)") && export.IndexOf("ddu_egh_start(1, 0)", StringComparison.Ordinal) is > 0 and var first
+              && first < export.IndexOf("movej(", StringComparison.Ordinal)
+              && export.LastIndexOf("movej(", StringComparison.Ordinal) < closeAt
+              && Out(simulation, 0).Count == 8, "live Sim recording: open start, one close on nothing after arrival, still animates");
+        rec.Export = EghExport.Preview;
         rec.ExpireSolution(false);
         Solve(doc);
 

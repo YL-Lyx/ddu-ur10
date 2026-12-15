@@ -27,7 +27,8 @@ public sealed class RobotsBridge
 
     internal readonly Func<object?, bool> IsEgh;
     internal readonly Func<object?, double, IGH_Goo?> EghTool;
-    internal readonly Func<object, double[], double, bool, bool[]?, (string, string, int)?, (IGH_Goo Tool, IGH_Goo[] Commands)> EghSequence;
+    internal readonly Func<object?, double> EghGap;
+    internal readonly Func<object, double[], bool[], double[], string?, string?, string?, string?[]?, string?[]?, string?, (IGH_Goo Tool, IGH_Goo[] Commands)> EghPath;
     internal readonly Func<IGH_Goo, IGH_Goo, IGH_Goo, IGH_Goo> EghTarget;
     internal readonly Func<object?, string> RobotInfo;
     internal readonly Func<object, Plane> BaseOf;
@@ -41,7 +42,8 @@ public sealed class RobotsBridge
         T Bind<T>(string method) where T : Delegate => (T)Delegate.CreateDelegate(typeof(T), adapter, method);
         IsEgh = Bind<Func<object?, bool>>("IsEgh");
         EghTool = Bind<Func<object?, double, IGH_Goo?>>("EghTool");
-        EghSequence = Bind<Func<object, double[], double, bool, bool[]?, (string, string, int)?, (IGH_Goo, IGH_Goo[])>>("EghSequence");
+        EghGap = Bind<Func<object?, double>>("EghGap");
+        EghPath = Bind<Func<object, double[], bool[], double[], string?, string?, string?, string?[]?, string?[]?, string?, (IGH_Goo, IGH_Goo[])>>("EghPath");
         EghTarget = Bind<Func<IGH_Goo, IGH_Goo, IGH_Goo, IGH_Goo>>("EghTarget");
         RobotInfo = Bind<Func<object?, string>>("RobotInfo");
         BaseOf = Bind<Func<object, Plane>>("BaseOf");

@@ -28,6 +28,8 @@ internal sealed class EghGeometry
         Supported = true;
     }
     internal bool Supported { get; }
+    /// <summary>Read from a source mesh (a CAD drawing), not posed by <see cref="At"/>.</summary>
+    internal bool Drawing { get; }
 
     internal static EghGeometry? Read(Tool tool)
     {
@@ -73,6 +75,7 @@ internal sealed class EghGeometry
             axis = direction;
             referenceGap = Gap = Math.Clamp(right - left, 0, MaxGap);
             Supported = true;
+            Drawing = true;
             return;
         }
     }
@@ -144,7 +147,8 @@ internal sealed class EghPoser(Program program) : RhinoMeshPoser(program.RobotSy
             return;
         }
         double time = program.CurrentSimulationPose.CurrentTime;
-        changes ??= Timeline(model.Gap);
+        // The path starts at the first target's width, whichever target Robots poses first.
+        changes ??= Timeline(EghGeometry.Read(program.Targets[0].ProgramTargets[0].Target.Tool)?.Gap ?? model.Gap);
         double width = changes.Count == 0 ? model.Gap : changes[0].From;
         foreach (var c in changes)
         {
@@ -173,35 +177,57 @@ public static partial class RobotsAdapter
         return new GH_Tool { Value = model.At(tool, Math.Clamp(width, 0, EghGeometry.MaxGap)) };
     }
 
-    public static (IGH_Goo Tool, IGH_Goo[] Commands) EghSequence(object value, double[] widths, double seconds, bool singleAction, bool[]? held, (string Robot, string Ip, int Port)? station)
+    /// <summary>
+    /// The gap the EGH mesh of a Tool shows, with the two tutorial drawings read as the states they are named after
+    /// (gripper_close 20.2 mm = closed, gripper_open 60.2 mm = open). NaN when the Tool has no EGH mesh.
+    /// </summary>
+    public static double EghGap(object? value)
+    {
+        if (ToolOf(value) is not { } tool || EghGeometry.Read(tool) is not { } model) return double.NaN;
+        return model.Drawing ? Math.Abs(model.Gap - 20.2) < .01 ? 0 : Math.Abs(model.Gap - 60.2) < .01 ? EghGeometry.MaxGap : model.Gap
+            : model.Gap;
+    }
+
+    /// <summary>
+    /// One gripper path. <paramref name="widths"/>[i] is the gap after target i (78 open, 0 closed on nothing, else the
+    /// part), <paramref name="actions"/>[i] whether the gripper acts on arrival at target i, <paramref name="seconds"/>[i]
+    /// the native wait reserved for it. With <paramref name="library"/> the commands also carry the hardware code that
+    /// DDU_UR10.gha generated: <paramref name="start"/> runs before the first move, <paramref name="begin"/>[i] and
+    /// <paramref name="finish"/>[i] around the wait, <paramref name="end"/> after the last target.
+    /// Returns one Tool for every target (the gripper animates from the program timeline, not from target tools).
+    /// </summary>
+    public static (IGH_Goo Tool, IGH_Goo[] Commands) EghPath(object value, double[] widths, bool[] actions, double[] seconds,
+        string? robot, string? library, string? start, string?[]? begin, string?[]? finish, string? end)
     {
         var tool = ToolOf(value) ?? throw new ArgumentException("Connect a Robots Tool.");
         var model = EghGeometry.Read(tool) ?? throw new ArgumentException("Expected the DDU SCHUNK EGH 80 AUB mesh in the flange frame (mm).");
-        if (widths.Length == 0 || widths.Any(w => !double.IsFinite(w) || w < 0 || w > EghGeometry.MaxGap))
+        int n = widths.Length;
+        if (n == 0 || actions.Length != n || seconds.Length != n)
+            throw new ArgumentException("One gap, action and duration per target.");
+        if (widths.Any(w => !double.IsFinite(w) || w < 0 || w > EghGeometry.MaxGap))
             throw new ArgumentException("EGH insert gap must be between 0 and 78 mm.");
-        if (!double.IsFinite(seconds) || seconds <= 0) throw new ArgumentException("Seconds must be positive.");
-        // The original drawings labelled Close and Open measure 20.2 and 60.2 mm.
-        double initial = singleAction ? Math.Abs(model.Gap - 20.2) < .01 ? 0 :
-            Math.Abs(model.Gap - 60.2) < .01 ? EghGeometry.MaxGap : model.Gap : widths[0];
-        if (held != null && held.Length != widths.Length) throw new ArgumentException("Missing EGH grasp metadata.");
-        var commands = new IGH_Goo[widths.Length];
-        double previous = initial;
-        for (int i = 0; i < widths.Length; i++)
+        bool hardware = library != null;
+        if (hardware && (begin?.Length != n || finish?.Length != n))
+            throw new ArgumentException("Missing EGH hardware code.");
+        var commands = new IGH_Goo[n];
+        for (int i = 0; i < n; i++)
         {
-            double travel = Math.Abs(widths[i] - previous);
-            Command command = Command.Default;
-            if (held != null && i == 0 && !singleAction)
-                command = station is { } config ? EghUrScript.Modbus(initial, null, false, config) : EghUrScript.Initial(initial);
-            else if (singleAction || travel > .001)
+            var list = new List<Command>();
+            if (hardware && i == 0 && start != null)
+                list.AddRange([EghCommands.Library(library!, robot), EghCommands.Line(start, runBefore: true)]);
+            if (actions[i])
             {
-                var wait = new EghWait(widths[i], singleAction ? seconds : seconds * travel / EghGeometry.MaxGap, held != null);
-                command = held == null ? wait : station is { } direct
-                    ? EghUrScript.Modbus(initial, wait, held[i], direct) : EghUrScript.Action(wait, held[i]);
-                previous = widths[i];
+                if (!double.IsFinite(seconds[i]) || seconds[i] <= 0) throw new ArgumentException("Seconds must be positive.");
+                var wait = new EghWait(widths[i], seconds[i], hardware);
+                if (hardware)
+                    list.AddRange([EghCommands.Library(library!, robot), EghCommands.Line(begin![i]!), wait, EghCommands.Line(finish![i]!)]);
+                else list.Add(wait);
             }
-            commands[i] = new GH_Command { Value = command };
+            if (hardware && i == n - 1 && end != null)
+                list.AddRange([EghCommands.Library(library!, robot), EghCommands.Line(end)]);
+            commands[i] = new GH_Command { Value = EghCommands.Group(list) };
         }
-        return (new GH_Tool { Value = model.At(tool, initial) }, commands);
+        return (new GH_Tool { Value = model.At(tool, widths[0]) }, commands);
     }
 
     public static IGH_Goo EghTarget(IGH_Goo input, IGH_Goo tool, IGH_Goo command)
