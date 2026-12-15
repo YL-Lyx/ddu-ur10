@@ -13,11 +13,11 @@ using Rhino.Geometry;
 namespace DDU.UR10.GH.Components.Vision;
 
 /// <summary>
-/// DDU Camera: a phone as a camera. Drop it, scan the QR code on the component with the phone, tap Open camera.
-/// Pictures stay on this PC. With a robot Session and a Mount, every frame also carries the camera pose and joint
+/// Phone Camera: a phone as a camera. Drop it, scan the QR code on the component with the phone, tap Open camera.
+/// Pictures stay on this PC. With a robot Session and a Hand-Eye, every Image also carries the camera pose and joint
 /// angles at the moment it was taken (read-only; this component never moves the robot).
 /// </summary>
-public sealed partial class CameraComponent : GH_Component
+public sealed partial class PhoneCameraComponent : GH_Component
 {
     static readonly Guid Id = new("da8e308d-efe8-40f9-a3db-5df9f1141b2d");
 
@@ -40,11 +40,11 @@ public sealed partial class CameraComponent : GH_Component
     bool _localApi;
     int _adapter;
 
-    public CameraComponent()
-        : base("DDU Camera", "Camera",
+    public PhoneCameraComponent()
+        : base("Phone Camera", "Camera",
             "A phone as a camera. Scan the QR code on this component with the phone (same Wi-Fi or the phone's hotspot), " +
             "accept the certificate warning once, then tap Open camera. Pictures stay on this PC.",
-            DDU_UR10Info.Tab, "Vision")
+            DDU_UR10Info.Tab, "Camera")
     {
     }
 
@@ -60,12 +60,13 @@ public sealed partial class CameraComponent : GH_Component
             GH_ParamAccess.item, true);
         p.AddGenericParameter("Session", "Session",
             "Optional robot session (UR Teleop, or anything that provides a joint history). Connected means the camera sits on " +
-            "the arm: each frame gets the joint angles and camera pose at the moment it was taken. Read-only.",
+            "the arm: each Image gets the joint angles and flange pose at the moment it was taken. Read-only.",
             GH_ParamAccess.item);
-        p.AddPlaneParameter("Mount", "Mount",
-            "Optional camera pose in the flange frame (UR tool0), optical axes: Z = line of sight, X = image right, Y = image down.",
-            GH_ParamAccess.item);
-        p.AddNumberParameter("Rate", "Rate", "Output refreshes per second while pictures arrive. 0 = only when Snapshot is pressed.",
+        p.AddGenericParameter("Calibration", "Calibration",
+            "Optional Calibration from Calibrate Camera: every Image then carries the intrinsics and, with Session, the camera pose " +
+            "(flange pose times hand-eye), for the 3D components.", GH_ParamAccess.item);
+        p.AddNumberParameter("Rate", "Rate", "Output refreshes per second while pictures arrive (at most 8). 5 or more also asks the phone for its full rate " +
+            "(a picture every 60 ms instead of 200 ms). 0 = only when Snapshot is pressed.",
             GH_ParamAccess.item, 2.0);
         p.AddBooleanParameter("Snapshot", "Snapshot", "Connect a Button: asks the phone for a fresh high-resolution picture (1600 px).",
             GH_ParamAccess.item, false);
@@ -75,14 +76,10 @@ public sealed partial class CameraComponent : GH_Component
 
     protected override void RegisterOutputParams(GH_OutputParamManager p)
     {
-        p.AddGenericParameter("Frame", "Frame",
-            "DDU Camera Frame: the phone's JPEG, size, capture time and sharpness; with Session also the joint angles, " +
-            "the camera pose and whether the arm stood still.", GH_ParamAccess.item);
-        p.AddGenericParameter("Image", "Image", "The picture as a System.Drawing.Bitmap.", GH_ParamAccess.item);
-        p.AddPlaneParameter("Pose", "Pose",
-            "Camera pose when the picture was taken, in Rhino world (= robot base): origin at the camera, Z = line of sight, " +
-            "X = image right. Empty without Session and Mount.", GH_ParamAccess.item);
-        p.AddGenericParameter("Camera", "Camera", "Live camera, for components that take pictures on their own.", GH_ParamAccess.item);
+        p.AddGenericParameter("Image", "Image",
+            "Image: the phone's JPEG, size, capture time and sharpness; with Session also the joint angles and whether the arm " +
+            "stood still; with Calibration the intrinsics and camera pose. Connect it to the vision components.", GH_ParamAccess.item);
+        p.AddGenericParameter("Camera", "Camera", "The live camera with its session and calibration, for Capture Views.", GH_ParamAccess.item);
         p.AddTextParameter("Status", "Status", "What the camera is doing, or where the connection is stuck and what to do.",
             GH_ParamAccess.item);
     }
@@ -95,19 +92,22 @@ public sealed partial class CameraComponent : GH_Component
         da.GetData(0, ref run);
         object? session = null;
         da.GetData(1, ref session);
-        Plane mount = Plane.Unset;
-        bool hasMount = da.GetData(2, ref mount) && mount.IsValid;
+        object? calObj = null;
+        da.GetData(2, ref calObj);
         double rate = 2;
         da.GetData(3, ref rate);
         bool snapshot = false;
         da.GetData(4, ref snapshot);
+        var calibration = Geo.Calibration(calObj);
+        if (calObj is not null && calibration is null)
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Calibration expects the Calibration from Calibrate Camera.");
 
         _lastSolve = Stopwatch.GetTimestamp();
         if (!run)
         {
             StopHub();
             Message = "Off";
-            da.SetData(4, "Off. Set Run to true to start the camera.");
+            da.SetData(2, "Off. Set Run to true to start the camera.");
             return;
         }
 
@@ -131,24 +131,20 @@ public sealed partial class CameraComponent : GH_Component
 
         var history = JointHistorySource.From(session);
         if (session is not null && history is null)
-            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Session does not provide a joint history; Pose stays empty.");
-        double units = PoseConvert.UnitsPerMetre;
-        Pose? mountPose = hasMount ? PoseConvert.ToPose(mount, units) : null;
-        PosedFrame? posed = frame is null ? null : PosedFrame.Locate(frame, history, mountPose);
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Session does not provide a joint history.");
+        var live = new LiveCamera(hub, history, calibration);
+        CameraImage? posed = frame is null ? null : live.Locate(frame);
         if (posed is not null && history is not null && posed.Joints is null)
             AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "No joint angles at the capture time: the robot data does not cover it.");
-        if (history is not null && !hasMount)
-            AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "Connect Mount (camera pose in the flange frame) to get Pose.");
+        if (history is not null && calibration?.HandEye is null)
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "Connect a Calibration with a hand-eye to get the camera pose.");
+        if (posed is not null && calibration is not null && posed.Info is null)
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"The picture is {posed.Width}x{posed.Height}, the Calibration is for {calibration.Info.Width}x{calibration.Info.Height}: another aspect ratio, so its intrinsics are not used.");
 
-        if (posed is not null)
-        {
-            da.SetData(0, new GH_CameraFrame(posed));
-            da.SetData(1, new GH_ObjectWrapper(ImageOf(posed.Frame)));
-            if (posed.Camera is Pose cam) da.SetData(2, PoseConvert.ToPlane(cam, units));
-        }
-        da.SetData(3, new GH_CameraHub(hub));
+        if (posed is not null) da.SetData(0, new GH_CameraImage(posed));
+        da.SetData(1, new GH_LiveCamera(live));
         string status = StatusText(hub, posed);
-        da.SetData(4, status);
+        da.SetData(2, status);
         Message = ShortStatus(hub);
         if (_snapshotRunning) Message = "Snapshot…";
     }
@@ -233,7 +229,13 @@ public sealed partial class CameraComponent : GH_Component
                 _faceDirty = true;
             }
             double since = (Stopwatch.GetTimestamp() - _lastSolve) / (double)Stopwatch.Frequency;
-            if (_newFrame && _rate > 0 && since >= 1.0 / _rate) expire = true;
+            if (_newFrame && _rate > 0 && since >= 1.0 / _rate)
+            {
+                expire = true;
+                // decode the picture here, so the solution on the UI thread finds it ready
+                if (hub.IsLive && hub.Latest is { } latest) ImageOf(latest);
+            }
+            if (_rate >= 5) hub.RequestFast(1);   // phone sends a picture every 60 ms instead of 200 ms
             bool snapshotDone;
             lock (_gate) snapshotDone = _snapshotResult is not null;
             if (snapshotDone) expire = true;
@@ -300,7 +302,7 @@ public sealed partial class CameraComponent : GH_Component
         {
             if (_image is not null && _imageSeq == frame.Seq) return _image;
             using var stream = new MemoryStream(frame.Jpeg, writable: false);
-            using var decoded = Image.FromStream(stream);
+            using var decoded = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false);
             // A copy that no longer needs the stream; downstream components may keep it.
             _image = new Bitmap(decoded);
             _imageSeq = frame.Seq;
@@ -356,7 +358,7 @@ public sealed partial class CameraComponent : GH_Component
         }
     }
 
-    static string StatusText(CameraHub hub, PosedFrame? posed)
+    static string StatusText(CameraHub hub, CameraImage? posed)
     {
         var lines = new List<string> { Hint(hub) };
         if (hub.Stage != HubStage.Live && CameraService.Firewall?.Problem is { } fw && hub.Stage != HubStage.NoConnection)
@@ -371,7 +373,7 @@ public sealed partial class CameraComponent : GH_Component
         {
             var f = posed.Frame;
             lines.Add(string.Create(CultureInfo.InvariantCulture,
-                $"Frame #{f.Seq}: {f.Width}x{f.Height}{(f.IsHi ? " snapshot" : "")}, sharpness {f.Sharpness:0}, lag {f.LagMs:0} ms"));
+                $"Image #{f.Seq}: {f.Width}x{f.Height}{(f.IsHi ? " snapshot" : "")}, sharpness {f.Sharpness:0}, lag {f.LagMs:0} ms"));
             if (posed.Joints is not null)
             {
                 string still = posed.Still switch { true => "arm still", false => "arm moving", null => "stillness unknown" };
@@ -406,7 +408,7 @@ public sealed partial class CameraComponent : GH_Component
             firewall is null || !firewall.Open);
         Menu_AppendItem(menu, "Forget paired phones", (_, _) =>
         {
-            if (MessageBox.Show("Forget all paired phones? Each phone has to scan a new QR code afterwards.", "DDU Camera",
+            if (MessageBox.Show("Forget all paired phones? Each phone has to scan a new QR code afterwards.", "Phone Camera",
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             _hub?.Unpair();
             ExpireSolution(true);

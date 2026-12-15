@@ -1,0 +1,258 @@
+{
+  "baseUrl": "https://github.com/YL-Lyx/ddu-ur10/releases/download/models-v1/",
+  "models": [
+    {
+      "id": "aliked-n16",
+      "version": "1",
+      "title": "ALIKED (n16)",
+      "usedBy": [
+        "Match Features",
+        "Calibrate Camera",
+        "Reconstruct Scene"
+      ],
+      "licence": "BSD-3-Clause",
+      "licenceUrl": "https://github.com/Shiaoming/ALIKED/blob/main/LICENSE",
+      "origin": "ALIKED by Zhao Xiaoming et al., exported to ONNX by this project",
+      "stage": "V1",
+      "device": "cpu",
+      "files": [
+        {
+          "name": "aliked-n16.onnx",
+          "size": 2810959,
+          "sha256": "47bf5a6acd7b3f79c78c614c3a54f161b90d2b4e6fa4b9ce525d8219978ed6db"
+        },
+        {
+          "name": "LICENSE",
+          "size": 1521,
+          "sha256": "c48ae933e262f77087a1956ae95f4675bfe20895b52fb328eed5b4e11d477bfb"
+        }
+      ]
+    },
+    {
+      "id": "lightglue-aliked",
+      "version": "1",
+      "title": "LightGlue for ALIKED",
+      "usedBy": [
+        "Match Features",
+        "Calibrate Camera",
+        "Reconstruct Scene"
+      ],
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "origin": "LightGlue by cvg (ETH Zurich), exported to ONNX by this project",
+      "stage": "V1",
+      "device": "cpu",
+      "files": [
+        {
+          "name": "lightglue-aliked.onnx",
+          "size": 45801979,
+          "sha256": "beea7560151e7db58c4b86aa7fb649b89275a99d645422a243e4cdb9ab440e02"
+        },
+        {
+          "name": "LICENSE",
+          "size": 11541,
+          "sha256": "610b46052c892f43bb448c63b0d6609a3dd24d5c16fe59624f7d047b32a942bb"
+        }
+      ]
+    },
+    {
+      "id": "rfdetr-seg-small",
+      "version": "1",
+      "title": "RF-DETR Seg Small",
+      "usedBy": [
+        "Detect Objects",
+        "Segment Objects"
+      ],
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "origin": "RF-DETR by Roboflow (COCO weights), exported to ONNX by this project with rfdetr 1.13.2",
+      "stage": "V2",
+      "files": [
+        {
+          "name": "rfdetr-seg-small.onnx",
+          "size": 123374949,
+          "sha256": "92eefac3b252f8c810e910e099aa078456e6d421c222cc0797da3447f89b25ce"
+        },
+        {
+          "name": "classes.json",
+          "size": 1495,
+          "sha256": "850ac38b5e755fb5ba59d172bcc7ef2fd3bebeef30ecb464867a83ee553b09cd"
+        },
+        {
+          "name": "LICENSE",
+          "size": 11345,
+          "sha256": "8cabf52c61130fc97a7e5da5e3685ccf44841c0c53d6f881189369b136603cca"
+        }
+      ]
+    },
+    {
+      "id": "owlv2-base",
+      "version": "2",
+      "title": "OWLv2 base",
+      "usedBy": [
+        "Detect Objects (with a prompt)"
+      ],
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "origin": "google/owlv2-base-patch16, ONNX fp16 by Xenova (Hugging Face); patch grid follows the picture (tools/vision/owl_grid.py)",
+      "stage": "V2",
+      "files": [
+        {
+          "name": "model_fp16.onnx",
+          "size": 307575399,
+          "sha256": "5b6760aa3ad4668bc314123a1749d59bcae20d0a91cdb5079793a19bddfa823c"
+        },
+        {
+          "name": "vocab.json",
+          "size": 862328,
+          "sha256": "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363"
+        },
+        {
+          "name": "merges.txt",
+          "size": 524619,
+          "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"
+        },
+        {
+          "name": "LICENSE",
+          "size": 13058,
+          "sha256": "432767cf806376886597e538ec4cf603335b9baa46fb9ef6466a12fd9c8a92dc"
+        }
+      ]
+    },
+    {
+      "id": "sam21-small",
+      "version": "1",
+      "title": "SAM 2.1 small",
+      "usedBy": [
+        "Segment Objects"
+      ],
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "origin": "facebook/sam2.1-hiera-small, ONNX fp16 by onnx-community (Hugging Face)",
+      "stage": "V2",
+      "files": [
+        {
+          "name": "vision_encoder_fp16.onnx",
+          "size": 422501,
+          "sha256": "f236074c31a7ba9d1e00362e8c29cb95bf9dcdd61e208048493902878d9dc4db"
+        },
+        {
+          "name": "vision_encoder_fp16.onnx_data",
+          "size": 81182784,
+          "sha256": "557e013522bace72a6b8441f66747f1c4b2a237d1e3c86f84dba86b6d814ec1f"
+        },
+        {
+          "name": "prompt_encoder_mask_decoder_fp16.onnx",
+          "size": 229799,
+          "sha256": "b36b0f515864220402b18054e37f236e7ef33486a7716fb45d0df17c64332392"
+        },
+        {
+          "name": "prompt_encoder_mask_decoder_fp16.onnx_data",
+          "size": 10454016,
+          "sha256": "33fc89eb7fb87fd638c7232a5bb6f8a1743bd4eee1a4aadca88a141f5b35945f"
+        },
+        {
+          "name": "LICENSE",
+          "size": 11357,
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        }
+      ]
+    },
+    {
+      "id": "da3-metric-large",
+      "version": "1",
+      "title": "Depth Anything 3 Metric-Large",
+      "usedBy": [
+        "Estimate Depth"
+      ],
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "origin": "depth-anything/DA3METRIC-LARGE, ONNX fp16 by Heliosoph (Hugging Face)",
+      "stage": "V3",
+      "files": [
+        {
+          "name": "model_fp16.onnx",
+          "size": 669065321,
+          "sha256": "aa3cd58f4033728a8078271b248a1f4622ffb0b64802d718514ffd8bddc54e0d"
+        },
+        {
+          "name": "LICENSE",
+          "size": 11355,
+          "sha256": "78446e29c48900cda82620a8df183cca61f0a595e05a49d0401a5fd604dd1870"
+        }
+      ]
+    },
+    {
+      "id": "da3-base",
+      "version": "1",
+      "title": "Depth Anything 3 Base",
+      "usedBy": [
+        "Reconstruct Scene"
+      ],
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "origin": "depth-anything/DA3-BASE, ONNX fp16 by Heliosoph (Hugging Face)",
+      "stage": "V3",
+      "files": [
+        {
+          "name": "model_fp16.onnx",
+          "size": 207235996,
+          "sha256": "26dbb383faccbd31917d73b22234800d61ebd57bb0c8b33265249ffc4434f6e0"
+        },
+        {
+          "name": "LICENSE",
+          "size": 11355,
+          "sha256": "78446e29c48900cda82620a8df183cca61f0a595e05a49d0401a5fd604dd1870"
+        }
+      ]
+    },
+    {
+      "id": "rtmpose-body-m",
+      "version": "1",
+      "title": "RTMPose-m body",
+      "usedBy": [
+        "Estimate Human Pose"
+      ],
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://github.com/open-mmlab/mmpose/blob/main/LICENSE",
+      "origin": "OpenMMLab RTMPose-m body7 256x192, ONNX by OpenMMLab (mmdeploy)",
+      "stage": "V4",
+      "files": [
+        {
+          "name": "end2end.onnx",
+          "size": 54330655,
+          "sha256": "5c0a4bf67953e6d2ac43ce15e77dc9d5d354ae18430a47d2c5963a7bc5683e3c"
+        },
+        {
+          "name": "LICENSE",
+          "size": 11400,
+          "sha256": "aa2c6f3408169b96e5547c875deb481c91502514c1885fa0acb4b596c8909cb9"
+        }
+      ]
+    },
+    {
+      "id": "rtmpose-hand-m",
+      "version": "1",
+      "title": "RTMPose-m hand",
+      "usedBy": [
+        "Estimate Human Pose (Hands)"
+      ],
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://github.com/open-mmlab/mmpose/blob/main/LICENSE",
+      "origin": "OpenMMLab RTMPose-m hand5 256x256, ONNX by OpenMMLab (mmdeploy)",
+      "stage": "V4",
+      "files": [
+        {
+          "name": "end2end.onnx",
+          "size": 55080248,
+          "sha256": "39e858936bca0f94c09847d4e70b68a51d6c0adac61f36b457fcadb54621cd29"
+        },
+        {
+          "name": "LICENSE",
+          "size": 11400,
+          "sha256": "aa2c6f3408169b96e5547c875deb481c91502514c1885fa0acb4b596c8909cb9"
+        }
+      ]
+    }
+  ]
+}

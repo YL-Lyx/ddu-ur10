@@ -3,7 +3,7 @@ using DDU.UR10.Vision;
 namespace DDU.UR10.GH.Components.Vision;
 
 /// <summary>
-/// One camera hub per Rhino, shared by every DDU Camera component, so a copied component never opens a second
+/// One camera hub per Rhino, shared by every Phone Camera component, so a copied component never opens a second
 /// listener. The hub starts with the first user and stops when the last one leaves or Rhino closes.
 /// </summary>
 internal static class CameraService
