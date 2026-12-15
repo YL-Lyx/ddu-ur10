@@ -12,49 +12,27 @@ namespace DDU.UR10.GH.Smoke;
 internal static partial class Smoke
 {
     const string AgentNotes =
-        "8. Agent (Claude, Codex): right-click Agent Connector >\n" +
-        "   Copy setup for Claude Desktop / Codex / Claude Code, paste it once.\n" +
-        "   Switch Agent on. Read: the agent looks. Edit: it may change this\n" +
-        "   definition (Ctrl+Z undoes). Robot: Off, Confirm (you approve each\n" +
-        "   move) or Direct (asked once). Any controller button stops a move.";
+        "8. Agent (Claude, Codex): right-click Agent Connector > Connect Claude\n" +
+        "   Desktop, Codex or Claude Code (once per PC). Access: Read, Edit (may\n" +
+        "   change this definition; Ctrl+Z undoes), Robot (confirm: you approve\n" +
+        "   each move) or Robot (direct). Off: select it, Ctrl+E.";
 
-    internal sealed record AgentGroupObjects(
-        GH_BooleanToggle On, GH_BooleanToggle Read, GH_BooleanToggle Edit, GH_ValueList Permission,
-        AgentConnectorComponent Agent, GH_Panel Status, GH_Group Group);
+    internal sealed record AgentGroupObjects(GH_ValueList Access, AgentConnectorComponent Agent, GH_Group Group);
 
-    /// <summary>Agent off, Read on, Edit off, Robot Confirm; Session from <paramref name="session"/>. Top left at (x, y).</summary>
-    static AgentGroupObjects AddAgentGroup(GH_Document doc, IGH_Param session, float x, float y)
+    /// <summary>The connector as a user places it: the component and its Access list (Read). It finds UR Teleop itself.</summary>
+    static AgentGroupObjects AddAgentGroup(GH_Document doc, float x, float y)
     {
-        T Place<T>(T obj, float px, float py) where T : IGH_DocumentObject
-        {
-            Add(doc, obj);
-            obj.Attributes.Pivot = new PointF(px, py);
-            return obj;
-        }
-        var on = Place(new GH_BooleanToggle { NickName = "Agent", Value = false }, x, y + 20);
-        var read = Place(new GH_BooleanToggle { NickName = "Read", Value = true }, x, y + 60);
-        var edit = Place(new GH_BooleanToggle { NickName = "Edit", Value = false }, x, y + 100);
-        var permission = new GH_ValueList { NickName = "Robot permission", ListMode = GH_ValueListMode.DropDown };
-        permission.ListItems.Clear();
-        foreach (string s in new[] { "Off", "Confirm", "Direct" }) permission.ListItems.Add(new GH_ValueListItem(s, $"\"{s}\""));
-        permission.SelectItem(1);
-        Place(permission, x, y + 140);
-        var agent = Place(new AgentConnectorComponent(), x + 220, y + 60);
-        agent.Params.Input[0].AddSource(on);
-        agent.Params.Input[1].AddSource(session);
-        agent.Params.Input[2].AddSource(read);
-        agent.Params.Input[3].AddSource(edit);
-        agent.Params.Input[4].AddSource(permission);
-        var status = new GH_Panel { NickName = "Agent status" };
-        Add(doc, status);
-        status.Attributes.Bounds = new RectangleF(x + 380, y, 420, 150);
-        status.Attributes.Pivot = new PointF(x + 380, y);
-        status.AddSource(agent.Params.Output[0]);
+        var agent = new AgentConnectorComponent();
+        agent.CreateAttributes();
+        agent.Attributes.Pivot = new PointF(x + 220, y + 40);
+        doc.AddObject(agent, false);
+        var access = AgentConnectorComponent.CreateAccessList(doc, agent);
         var g = new GH_Group { NickName = "6  Agent Connector (Claude, Codex)", Colour = Color.FromArgb(150, 240, 225, 170) };
         g.CreateAttributes();
-        foreach (var o in new IGH_DocumentObject[] { on, read, edit, permission, agent, status }) g.AddObject(o.InstanceGuid);
+        g.AddObject(access.InstanceGuid);
+        g.AddObject(agent.InstanceGuid);
         doc.AddObject(g, false);
-        return new AgentGroupObjects(on, read, edit, permission, agent, status, g);
+        return new AgentGroupObjects(access, agent, g);
     }
 
     /// <summary>Lets GH_DocumentIO read our components headless (the plugin is not in the component server here).</summary>
@@ -124,12 +102,11 @@ internal static partial class Smoke
         Check(teleops.Count == 1, $"one UR Teleop ({teleops.Count})");
         if (teleops.Count != 1) return;
         var tele = teleops[0];
-        var sessionOut = tele.Params.Output.Single(p => p.Name == "Session");
 
         var boxes = doc.Objects.Where(o => o.Attributes is not null).Select(o => o.Attributes.Bounds).ToList();
         float bottom = boxes.Max(b => b.Bottom);
         float x = Math.Max(boxes.Min(b => b.Left), tele.Attributes.Pivot.X - 200);
-        var added = AddAgentGroup(doc, sessionOut, x, bottom + 80);
+        var added = AddAgentGroup(doc, x, bottom + 80);
 
         var notes = doc.Objects.OfType<GH_Panel>().FirstOrDefault(p => p.NickName == "Notes");
         bool notesChanged = false;
@@ -143,8 +120,11 @@ internal static partial class Smoke
 
         doc.Enabled = true;
         Solve(doc);
-        Check(added.Agent.Message == "Off" && added.Agent.RuntimeMessageLevel == GH_RuntimeMessageLevel.Blank,
-            $"Agent Connector added, off, no warning or error ({added.Agent.Message})");
+        string status = Out(added.Agent, 0) is [GH_String st] ? st.Value : "";
+        Check(added.Agent.Message == "Read" && added.Agent.RuntimeMessageLevel == GH_RuntimeMessageLevel.Blank
+              && status.Contains("found in this document"),
+            $"Agent Connector added: Read, finds the file's UR Teleop, no warning or error ({added.Agent.Message})");
+
         foreach (var o in added.Group.ObjectIDs.Select(id => doc.FindObject(id, true)).Append(added.Group))
         {
             o.Attributes.ExpireLayout();
@@ -157,24 +137,27 @@ internal static partial class Smoke
         }
         if (!SaveDocument(doc, destination)) throw new IOException(destination);
         Console.WriteLine("Saved " + destination);
+        added.Agent.Locked = true;     // after saving (Locked is saved): frees the server for the read-back copy
 
         var back = new GH_DocumentIO();
         if (!back.Open(destination)) throw new IOException("Cannot read back " + destination);
         using var loaded = back.Document;
         var ids = loaded.Objects.Select(o => o.InstanceGuid).ToHashSet();
-        Check(before.IsSubsetOf(ids) && loaded.ObjectCount == before.Count + 7,
-            $"read back: all {before.Count} objects of the file kept, 7 added ({loaded.ObjectCount})");
+        Check(before.IsSubsetOf(ids) && loaded.ObjectCount == before.Count + 3,
+            $"read back: all {before.Count} objects of the file kept, 3 added ({loaded.ObjectCount})");
         var agent = loaded.Objects.OfType<AgentConnectorComponent>().Single();
-        var toggles = loaded.Objects.OfType<GH_BooleanToggle>().Where(t => t.NickName is "Agent" or "Read" or "Edit")
-            .ToDictionary(t => t.NickName, t => t.Value);
-        Check(!toggles["Agent"] && toggles["Read"] && !toggles["Edit"]
-              && loaded.Objects.OfType<GH_ValueList>().Single(l => l.NickName == "Robot permission").FirstSelectedItem.Name == "Confirm"
-              && agent.Params.Input[1].Sources.Single().Attributes.GetTopLevel.DocObject.InstanceGuid == tele.InstanceGuid,
-            "Agent off, Read on, Edit off, Robot Confirm, Session from the file's UR Teleop");
+        var accessBack = loaded.Objects.OfType<GH_ValueList>().Single(l => l.NickName == "Access");
+        Check(accessBack.FirstSelectedItem.Name == "Read" && agent.Params.Input[0].Sources.Single() == accessBack
+              && agent.Params.Input[1].SourceCount == 0 && !agent.Locked,
+            "saved: Access Read wired, no Session wire, enabled");
         loaded.Enabled = true;
         Solve(loaded);
+        Pump(0.3);
         var teleBack = loaded.Objects.OfType<TeleopComponent>().Single();
-        Check(teleBack.Session is null && agent.Message == "Off", "opened file: no teleop session, Agent off");
+        Check(teleBack.Session is null && agent.Message == "Read"
+              && loaded.Objects.OfType<GH_ValueList>().Count(l => l.NickName == "Access") == 1,
+            "opened file: no teleop session, Agent Read, no second Access list");
+        agent.Locked = true;
         Console.WriteLine("Notes: " + (notesChanged ? "step 8 added" : notes is null ? "no Notes panel" : "already had step 8"));
     }
 }

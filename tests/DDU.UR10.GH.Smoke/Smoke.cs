@@ -31,6 +31,9 @@ internal static partial class Smoke
     public static int Run(string[] args, string robotsDir)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        // Agent Connectors start when a definition opens: never touch the user's real connector.json.
+        string agentDir = Path.Combine(Path.GetTempPath(), "ddu-smoke-agent-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("DDU_UR10_AGENT_FILE", Path.Combine(agentDir, "connector.json"));
         var sw = Stopwatch.StartNew();
         using var core = new RhinoCore(["/nosplash"], WindowStyle.NoWindow);
         if (args.Length >= 2 && args[0] == "--write-example") return Example.Write(args[1]);
@@ -61,6 +64,7 @@ internal static partial class Smoke
             failures++;
             Console.WriteLine("  FAIL  unexpected " + e);
         }
+        try { if (Directory.Exists(agentDir)) Directory.Delete(agentDir, true); } catch (Exception) { }
         Console.WriteLine($"{passes} passed, {failures} failed ({sw.ElapsedMilliseconds} ms)");
         return failures == 0 ? 0 : 1;
     }

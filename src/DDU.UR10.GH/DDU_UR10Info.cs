@@ -18,7 +18,7 @@ public sealed class DDU_UR10Info : GH_AssemblyInfo
     public override string Description =>
         "Teleoperation of DDU's UR10 robots with a DualSense controller, live robot and gripper display, " +
         "Robots-compatible output, a phone camera, and an Agent Connector that lets Claude or Codex use Rhino, " +
-        "Grasshopper and the robot with the permissions you set.";
+        "Grasshopper and the robot with the access you set.";
 
     public override Guid Id => AssemblyId;
 

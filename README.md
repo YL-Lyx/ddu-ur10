@@ -5,8 +5,8 @@ Grasshopper plugin for DDU's two UR10 CB3 robots (Ginger, Fred):
 - live robot and EGH gripper display in Rhino, sim and real;
 - output that plugs into the Robots (visose) 2.x workflow;
 - a phone camera;
-- an Agent Connector: Rhino, Grasshopper and the robot as MCP tools for Claude or Codex (desktop or command line),
-  with the permissions the user sets (DESIGN.md section 14).
+- an Agent Connector: Rhino, Grasshopper and the robot as MCP tools for Claude or Codex (desktop or command line).
+  Place it, right-click → Connect Claude Desktop (once), choose Access (DESIGN.md section 14).
 
 Yak package `DDU-UR10`, Grasshopper tab "DDU UR10". See the [native Robots workflow](docs/teleop_test.md) for the current ports and startup behavior. Design: [docs/DESIGN.md](docs/DESIGN.md) (teleop, packaging),
 [docs/vision/](docs/vision/) (camera). Trying the teleop components in Rhino: [docs/teleop_test.md](docs/teleop_test.md).

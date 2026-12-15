@@ -29,8 +29,8 @@ internal static class AgentRobotTools
             ReadOnly = true,
             Description = "The robot as UR Teleop sees it: mode (Sim, Rehearse, Real), connection, lock and its reason, joints " +
                           "(deg), TCP pose in the robot base frame (mm; rotation vector in rad like the pendant; and as a plane), " +
-                          "speed cap, gripper, whether the controller is connected, and the robot permission the user set " +
-                          "(Off, Confirm, Direct). Call it before moving.",
+                          "speed cap, gripper, whether the controller is connected, and the Access the user set (Read, Edit, " +
+                          "Robot (confirm), Robot (direct)). Call it before moving.",
             Handler = (_, _) => Task.FromResult(State(ctx)),
         });
 
@@ -107,7 +107,7 @@ internal static class AgentRobotTools
     static Live Teleop(AgentContext ctx)
     {
         var h = ctx.Teleop() ?? throw new InvalidOperationException(
-            "No UR Teleop is connected: wire UR Teleop's Session output to the Agent Connector's Session input.");
+            "No UR Teleop: the Grasshopper document has none, or several and none is wired to the Agent Connector's Session.");
         var s = h.Session ?? throw new InvalidOperationException("UR Teleop is off: the user sets its Run to true.");
         return new Live(s, h);
     }
@@ -137,7 +137,9 @@ internal static class AgentRobotTools
             return McpToolResult.Json(new
             {
                 connected = false,
-                why = h is null ? "No UR Teleop is wired to the Agent Connector's Session input." : "UR Teleop is off (Run is false) or starting.",
+                why = h is null ? "No UR Teleop in the Grasshopper document (or several, none wired to the Agent Connector)."
+                                : "UR Teleop is off (Run is false) or starting.",
+                access = ctx.Access(),
                 permission,
             });
         var g = st.Gripper;
@@ -167,6 +169,7 @@ internal static class AgentRobotTools
             robot_base = b is { } p
                 ? (object)new { origin = AgentDocumentTools.P(p.Origin), x_axis = AgentDocumentTools.P(p.XAxis), y_axis = AgentDocumentTools.P(p.YAxis), note = "Robots base plane in Rhino world, mm" }
                 : "robot base = Rhino world",
+            access = ctx.Access(),
             permission,
         });
     }
@@ -219,7 +222,7 @@ internal static class AgentRobotTools
         switch (ctx.Permission())
         {
             case RobotPermission.Off:
-                return "Robot tools are Off in the Agent Connector. Only the user can change that, in Grasshopper.";
+                return $"Robot tools are not allowed: Access is {ctx.Access()}. Only the user changes Access, in Grasshopper.";
             case RobotPermission.Direct:
                 return null;
         }
