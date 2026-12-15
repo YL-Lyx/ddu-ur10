@@ -39,13 +39,14 @@ Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evi
 |---|---|---|
 | Core | 119/121 – relay tests looked in `Debug` (fixed) | 121/121 |
 | Vision | 19/20 – `CertificateTests.NewAddressReissuesAndKeepsTheOldOne` (R07, fixed) | 21/21, three runs |
-| GH smoke (Robots) | 87/87 | 91/91 from the unpacked package |
-| GH smoke `--no-robots` | 87/87 (Robots was in fact loadable) | 92/92 from the unpacked package; Robots loaded later only by Grasshopper's own library loader |
-| `--robots-example` (tutorial copy) | — | 22/22 |
-| `--egh-example` (tutorial + recording copies) | — | 51/51; arrival gap 0 → 39 → 78 mm, rewind 0, blended action targets rejected for hardware export |
-| Test-Package | — | 29/30: only `licence-files` fails (prototype) |
+| GH smoke (Robots) | 87/87 | 92/92 from the unpacked package (harness `R22` fix) |
+| GH smoke `--no-robots` | 87/87 (Robots was in fact loadable) | from the unpacked package: 92/93 once (R21, `Ctrl+E (Disable) closes the port`), then 93/93 three times; Robots loaded later only by Grasshopper's own library loader |
+| `--robots-example` (tutorial copy) | — | 23/23 from the unpacked package, every DDU assembly from the package |
+| `--egh-example` (tutorial + recording copies) | — | 52/52 from the unpacked package; arrival gap 0 → 39 → 78 mm, rewind 0, blended action targets rejected for hardware export |
+| Test-Package | — | 28/30: `licence-files` (prototype) and the R21 smoke run |
 
-Logs: `evidence\*.log`, package reports in `artifacts\release\0.1.0\rh8\<stage>\out\`.
+The package file was not rebuilt for the harness fix: `7eeacb2c…` (from `f1e9154`) was re-tested with the harness of the
+commit that follows `564f111`. Logs: `evidence\*.log`, package reports in `artifacts\release\0.1.0\rh8\<stage>\out\`.
 
 ### Not done / blocked (see RISK_REGISTER.md)
 

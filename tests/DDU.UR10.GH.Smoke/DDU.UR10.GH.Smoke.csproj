@@ -27,6 +27,8 @@
     <!-- The plugin is loaded from artifacts/plugin/<Configuration> at run time (see Program.cs), not copied. -->
     <ProjectReference Include="..\..\src\DDU.UR10.GH\DDU.UR10.GH.csproj" Private="false" />
     <ProjectReference Include="..\..\src\DDU.UR10.Core\DDU.UR10.Core.csproj" Private="false" />
+    <!-- Listed only to stop the transitive copy: a Vision.dll next to the exe would be loaded instead of the packaged one. -->
+    <ProjectReference Include="..\..\src\DDU.UR10.Vision\DDU.UR10.Vision.csproj" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">

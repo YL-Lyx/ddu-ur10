@@ -41,7 +41,7 @@ public static class Program
                     Smoke.RobotsLoadedBy = Environment.StackTrace.Contains("GH_ComponentServer.LoadExternalFiles", StringComparison.Ordinal)
                         ? "Grasshopper's library loader" : "other code";
             };
-        return Run(args, robots);
+        return Run(args, robots, plugin);
     }
 
     static Assembly? Resolve(string fullName, string[] folders)
@@ -58,5 +58,5 @@ public static class Program
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static int Run(string[] args, string robotsDir) => Smoke.Run(args, robotsDir);
+    static int Run(string[] args, string robotsDir, string pluginDir) => Smoke.Run(args, robotsDir, pluginDir);
 }

@@ -28,8 +28,11 @@ internal static partial class Smoke
         Console.WriteLine($"  {(ok ? "pass" : "FAIL")}  {what}");
     }
 
-    public static int Run(string[] args, string robotsDir)
+    static string pluginFolder = "";
+
+    public static int Run(string[] args, string robotsDir, string pluginDir)
     {
+        pluginFolder = pluginDir;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         // Agent Connectors start when a definition opens: never touch the user's real connector.json.
         string agentDir = Path.Combine(Path.GetTempPath(), "ddu-smoke-agent-" + Guid.NewGuid().ToString("N"));
@@ -85,6 +88,12 @@ internal static partial class Smoke
         foreach (var a in loaded) Console.WriteLine($"    loaded {a.Name} {a.Version} from {a.Location}");
         var twice = loaded.GroupBy(a => a.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
         Check(twice.Count == 0, "each DDU and Robots assembly is loaded once" + (twice.Count > 0 ? ": twice " + string.Join(", ", twice) : ""));
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pluginFolder)) + Path.DirectorySeparatorChar;
+        var elsewhere = loaded.Where(a => a.Name.StartsWith("DDU", StringComparison.Ordinal)
+                                          && !a.Location.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                              .Select(a => a.Name).ToList();
+        Check(elsewhere.Count == 0, "every DDU assembly comes from the plugin folder"
+                                    + (elsewhere.Count > 0 ? ": not " + string.Join(", ", elsewhere) : ""));
         if (noRobots)
         {
             // A PC without Robots cannot be faked once Grasshopper loads its libraries: on a PC that has Robots it
