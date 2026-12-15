@@ -61,7 +61,7 @@ internal static partial class Smoke
         slider.Slider.Maximum = 1;
         slider.Slider.DecimalPlaces = 4;
         sim.Params.Input[1].AddSource(slider);
-        var note = Add(doc, new GH_Panel { UserText = "EGH 80   |   Program Simulation\n\nDrag Time to preview the motion.\nEdit Gap and Joints as parallel lists.\nThe first gap sets the starting pose.\nEach change runs after arrival.\n\nPreview only. The code includes waits\nand no hardware gripper commands." });
+        var note = Add(doc, new GH_Panel { UserText = "EGH 80   |   Program Simulation\n\nDrag Time to preview the motion.\nGap: one value per target, in mm.\n78 opens, 0 closes on nothing,\na value between grips a part that wide.\nThe first gap is the start state.\nThe gripper acts after the arm stops.\n\nPreview only. Right-click EGH Action\nto add the gripper code (Modbus or URCap)." });
         note.Attributes.Pivot = new PointF(80, 95);
         note.Attributes.Bounds = new RectangleF(80, 95, 305, 230);
         Solve(doc);
@@ -113,73 +113,88 @@ internal static partial class Smoke
             Check(waits == expected && Out(cp,3).Count == 0 && Out(cp,4).Count == 0, $"Program clean, {waits} post-motion waits, expected {expected}");
         }
         string Code() => string.Join("\n", Out(cp, 1).Cast<GH_String>().Select(item => item.Value)).ReplaceLineEndings("\n");
-        void Hardware(string path, params string[] order)
+        // The gripper code: start check before the first move; per action: arrival, begin, native wait, finish; end last.
+        void Hardware(string path, bool modbus, string start, params string[] actions)
         {
             Report();
             string code = Code();
             File.WriteAllText(Path.ChangeExtension(destination, path + ".txt"), code);
-            Check(code.Split("rpc_factory(").Length == 2 && !code.Contains("set_tool_voltage") &&
-                !code.Contains("set_input_actions_to_default"), path + " one SCHUNK declaration, no unrelated setup");
+            var station = modbus ? EghConnection.Load("DDU-UR10-Ginger") : default;
+            Check(modbus
+                    ? !code.Contains("rpc_factory") && code.Split("modbus_add_signal(").Length == 9 && code.Contains("\"" + station.TurckIp + "\"") &&
+                      code.Contains($"basic[{7 + station.IoLinkPort}]") && !code.Contains("MOD_CMD_")
+                    : code.Split("rpc_factory(").Length == 2 && !code.Contains("modbus_add_signal("),
+                path + (modbus ? " direct Modbus with the profile's TURCK address and port" : " one URCap 1.0.2 library"));
+            Check(!code.Contains("set_tool_voltage") && !code.Contains("set_input_actions_to_default") && !code.Contains("set_digital_out"),
+                path + " no unrelated I/O setup");
             int pos = code.IndexOf("movej(", StringComparison.Ordinal);
-            Check(pos > 0 && code.Contains("Initial EGH state") && code.IndexOf("Initial EGH state", StringComparison.Ordinal) < pos, path + " preflight before motion");
-            foreach (var op in order)
+            Check(pos > 0 && code.IndexOf(start, StringComparison.Ordinal) is > 0 and var s0 && s0 < pos, path + " start check before the first move");
+            foreach (var action in actions)
             {
-                pos = code.IndexOf(op, pos + 1, StringComparison.Ordinal);
-                if (pos < 0) break;
+                int begin = code.IndexOf(action, pos, StringComparison.Ordinal);
+                int move = code.LastIndexOf("movej(", begin < 0 ? 0 : begin, StringComparison.Ordinal);
+                int wait = code.IndexOf("sleep(EghWait", begin < 0 ? 0 : begin, StringComparison.Ordinal);
+                int finish = code.IndexOf("ddu_egh_finish(", wait < 0 ? 0 : wait, StringComparison.Ordinal);
+                Check(begin > 0 && move >= pos && wait > begin && finish > wait, $"{path} {action}: arrival, begin, wait, finish");
+                pos = Math.Max(pos, finish);
             }
-            Check(pos > 0, path + " move / command / wait / feedback order");
+            Check(code.LastIndexOf("ddu_egh_end()", StringComparison.Ordinal) > code.LastIndexOf("movej(", StringComparison.Ordinal),
+                path + " lets go of the gripper after the last move");
+            Check(code.Split("ddu_egh_begin(").Length - 2 == actions.Length, path + $" {actions.Length} gripper commands, none repeated");
         }
-        void Direct(string path, int gripCount, int openCount)
-        {
-            string code = Code();
-            File.WriteAllText(Path.ChangeExtension(destination, path + ".txt"), code);
-            var station = EghConnection.Load("DDU-UR10-Ginger");
-            Check(!code.Contains("rpc_factory") && code.Split("modbus_add_signal(").Length == 9 &&
-                code.Split(station.Ip).Length == 9 && code.Contains("ddu_initial("), path + " direct 1.2.1 using profile");
-            Check(code.Split("ddu_begin(-31744, 1024)").Length == gripCount + 1 &&
-                  code.Split("ddu_begin(-32000, 768)").Length == openCount + 1,
-                  path + " SCHUNK words match 1.2.1 export");
-            int move = code.LastIndexOf("movej(", StringComparison.Ordinal);
-            int start = code.LastIndexOf("ddu_begin(", StringComparison.Ordinal);
-            int wait = code.LastIndexOf("sleep(EghWait", StringComparison.Ordinal);
-            int join = code.LastIndexOf("join ddu_worker", StringComparison.Ordinal);
-            Check(move > 0 && start > move && wait > start && join > wait && code.LastIndexOf("ddu_finish(", StringComparison.Ordinal) > join,
-                path + " arrival, action, animation interval, handshake and result");
-            CheckCode(gripCount + openCount);
-        }
-        Check(!Code().Contains("rpc_factory"), "manual preview has no EGH hardware calls");
+        Check(!Code().Contains("ddu_egh") && !Code().Contains("rpc_factory"), "manual preview has no EGH hardware calls");
         CheckCode(2);
-        action.DirectEgh = false;
-        action.ExportEgh = true;
+        double preview = Duration();
+        action.Export = EghExport.UrCap102;
         action.ExpireSolution(false);
         Solve(doc);
-        Hardware("manual", "movej(", ".cmdRelease(0)", "sleep(", "ddu_egh_done()", "movej(", "movej(", "movej(", ".cmdGrip(", "sleep(", "ddu_egh_done()");
+        Hardware("manual", false, "ddu_egh_start(2, 0)", "ddu_egh_begin(3, 0)", "ddu_egh_begin(4, 2)");
         CheckCode(2);
-        Check(Code().Split(".cmdGrip(").Length == 2 && Code().Split(".cmdRelease(").Length == 2,
-            "repeated widths do not repeat hardware actions");
-        double legacyDuration = Duration();
-        action.DirectEgh = true;
+        double urcap = Duration();
+        action.Export = EghExport.DirectModbus;
         action.ExpireSolution(false);
         Solve(doc);
-        Direct("modbusManual", 1, 1);
+        Hardware("modbusManual", true, "ddu_egh_start(2, 0)", "ddu_egh_begin(3, 0)", "ddu_egh_begin(4, 2)");
         double end = Duration();
-        Check(Math.Abs(end - legacyDuration) < .001, "same manual simulation timeline");
+        Check(Math.Abs(end - preview) < .001 && Math.Abs(end - urcap) < .001, "preview, URCap and Modbus share one simulation timeline");
         Verify("manual closed", 0, 0);
         Verify("manual moving", end - .81, 78);
         Verify("manual halfway", end - .4, 39);
         Verify("manual end", end, 0);
         Verify("manual rewind", end - .6, 58.5);
+        Verify("manual seek back to the start", 0, 0);
+        action.ForcePercent = 100;
+        action.ExpireSolution(false);
+        Solve(doc);
+        Check(Code().Contains("ddu_egh_begin(4, 0)"), "100 % grip force is force code 0");
+        action.ForcePercent = 50;
+
+        // A part: open start, grip a 32 mm part at the last target.
+        widths.PersistentData.Clear();
+        for (int i = 0; i < count; i++) widths.PersistentData.Append(new GH_Number(i == count - 1 ? 32 : 78));
+        widths.ExpireSolution(false);
+        Solve(doc);
+        Check(Code().Contains("ddu_egh_start(1, 0)") && Code().Contains("ddu_egh_finish(3, 32)"), "a gap between 0 and 78 grips a part of that width");
+        action.Export = EghExport.Preview;
+        action.ExpireSolution(false);
+        Solve(doc);
+        CheckCode(1);
+        double partSeconds = .8 * (78 - 32) / 78;
+        Verify("part before the grip", Duration() - partSeconds - .01, 78);
+        Verify("part halfway", Duration() - partSeconds / 2, 55);
+        Verify("part held", Duration(), 32);
+        // Closed on nothing, then a part without opening: rejected in preview and export alike.
         widths.PersistentData.Clear();
         for (int i = 0; i < count; i++) widths.PersistentData.Append(new GH_Number(i == count - 1 ? 32 : 0));
         widths.ExpireSolution(false);
         Solve(doc);
-        Check(Out(action,1).Count == 0 && action.RuntimeMessageLevel == GH_RuntimeMessageLevel.Error, "ambiguous hardware gap rejected");
-        action.ExportEgh = false;
-        action.ExpireSolution(false);
+        Check(Out(action,1).Count == 0 && action.RuntimeMessageLevel == GH_RuntimeMessageLevel.Error, "closed to a part without opening is rejected");
+        widths.PersistentData.Clear();
+        for (int i = 0; i < count; i++) widths.PersistentData.Append(new GH_Number(i == 0 || i == count - 1 ? 0 : 78));
+        widths.ExpireSolution(false);
         Solve(doc);
-        CheckCode(1);
-        Verify("partial travel", Duration(), 32);
-        Verify("partial halfway", Duration() - .4 * 32 / 78, 16);
+
+        // Workflow B: the saved recording (made before intent was stored: widths 0,0,0,0,78).
         var rec = Add(doc, new RecordTargets());
         rec.Read(chunk);
         foreach (var input in rec.Params.Input) input.RemoveAllSources();
@@ -193,20 +208,19 @@ internal static partial class Smoke
         Check(Out(rec, 0).Count == count, "recorder keeps original target count");
         var values = Out(rec, 1).Cast<GH_Number>().Select(g => g.Value).ToArray();
         CheckCode(values.Zip(values.Skip(1)).Count(pair => Math.Abs(pair.First - pair.Second) > .001));
-        Check(!Code().Contains("rpc_factory"), "old recording defaults to preview");
-        rec.DirectEgh = false;
-        rec.ExportEgh = true;
+        Check(!Code().Contains("ddu_egh"), "old recording defaults to preview");
+        rec.Export = EghExport.UrCap102;
         rec.ExpireSolution(false);
         Solve(doc);
-        Hardware("recording", "movej(", "movej(", "movej(", "movej(", ".cmdRelease(0)", "sleep(", "ddu_egh_done()");
+        Hardware("recording", false, "ddu_egh_start(2, 0)", "ddu_egh_begin(3, 0)");
         CheckCode(1);
-        legacyDuration = Duration();
-        rec.DirectEgh = true;
+        double recordedUrcap = Duration();
+        rec.Export = EghExport.DirectModbus;
         rec.ExpireSolution(false);
         Solve(doc);
-        Direct("modbusRecorded", 0, 1);
+        Hardware("modbusRecorded", true, "ddu_egh_start(2, 0)", "ddu_egh_begin(3, 0)");
         end = Duration();
-        Check(Math.Abs(end - legacyDuration) < .001, "same recorded simulation timeline");
+        Check(Math.Abs(end - recordedUrcap) < .001, "same recorded simulation timeline");
         double seconds = .8 * Math.Abs(values[^1] - values[^2]) / 78;
         Verify("recorded before arrival", end - seconds - .01, values[^2]);
         Verify("recorded halfway", end - seconds / 2, (values[^1] + values[^2]) / 2);
@@ -217,47 +231,75 @@ internal static partial class Smoke
         rec.Params.Input[5].AddSource(zone);
         rec.ExpireSolution(false);
         Solve(doc);
-        Check(Out(cp,0).Count == 0 && Out(cp,1).Count == 0 && Messages(cp).Contains("Zone 0"), "hardware export rejects blended action targets: " + Messages(cp));
+        Check(Out(cp,0).Count == 0 && Out(cp,1).Count == 0 && Messages(cp).Contains("zone must be 0 mm"), "hardware export rejects blended action targets: " + Messages(cp));
         rec.Params.Input[5].RemoveAllSources();
         rec.ExpireSolution(false);
         Solve(doc);
-        Check(Code().Contains("ddu_begin(-32000, 768)"), "export restored after clearing fly-by zone");
+        Check(Code().Contains("ddu_egh_begin(3, 0)"), "export restored after clearing the zone");
+
+        // Persistence: export settings and the new recording fields; old keys still read.
         var saved = new GH_LooseChunk("saved");
         rec.Write(saved);
         var copy = new RecordTargets();
         copy.CreateAttributes();
         copy.Read(saved);
-        Check(copy.ExportEgh, "explicit recorder export preference persists");
+        Check(copy.Export == EghExport.DirectModbus, "recorder export setting persists");
         var old = new GH_LooseChunk("action");
-        action.DirectEgh = false;
-        action.ExportEgh = true;
+        action.Export = EghExport.UrCap102;
+        action.ForcePercent = 75;
         action.Write(old);
         var manualCopy = new EghAction();
         manualCopy.CreateAttributes();
         manualCopy.Read(old);
-        Check(manualCopy.ExportEgh, "explicit manual export preference persists");
+        Check(manualCopy.Export == EghExport.UrCap102 && manualCopy.ForcePercent == 75, "manual export and force persist");
+        var legacy = new GH_LooseChunk("legacy");
+        legacy.SetBoolean("ExportEgh", true);
+        legacy.SetBoolean("DirectEgh", true);
+        var legacyCopy = new EghAction();
+        legacyCopy.CreateAttributes();
+        legacyCopy.Read(legacy);
+        Check(legacyCopy.Export == EghExport.DirectModbus && legacyCopy.ForcePercent == 50, "older saved settings read as before");
+        var intent = new GH_LooseChunk("intent");
+        intent.SetInt32("RecorderFormat", 1);
+        intent.SetInt32("Count", 1);
+        intent.SetString("Point", 0, chunk.GetString("Point", 0));
+        intent.SetBoolean("Held", 0, true);
+        intent.SetString("LastAction", 0, "Close");
+        intent.SetInt32("Force", 0, 75);
+        intent.SetString("GripperName", 0, "SCHUNK EGH via TURCK");
+        intent.SetString("Outcome", 0, "holding something 32.0 mm wide");
+        var intentRec = new RecordTargets();
+        intentRec.CreateAttributes();
+        intentRec.Read(intent);
+        var again = new GH_LooseChunk("again");
+        intentRec.Write(again);
+        Check(again.GetString("LastAction", 0) == "Close" && again.GetInt32("Force", 0) == 75 && again.GetBoolean("Held", 0) &&
+              again.GetString("GripperName", 0) == "SCHUNK EGH via TURCK" && again.GetString("Outcome", 0).StartsWith("holding"),
+            "recorded intent, force, gripper and outcome round-trip");
+
+        // Settings: the TURCK address and port persist in the profile and remap the program.
         var api = RobotBinding.RequireApi();
         string temp = Path.Combine(Path.GetTempPath(), "ddu-example-" + Guid.NewGuid().ToString("N") + ".json");
         var profile = Core.Teleop.CellConfig.Ginger();
         profile.Save(temp);
         EghConnection.Save(temp, "192.0.2.22", 3);
+        EghConnection.Save(temp, "192.0.2.22", 3);
         var changed = Core.Teleop.CellConfig.Load(temp);
         Check(changed.Gripper.TurckIp == "192.0.2.22" && changed.Gripper.IoLinkPort == 3 && changed.RobotIp == profile.RobotIp,
-            "TURCK profile change persists and keeps robot address");
-        try { EghConnection.Save(temp, "192.0.2.22\"bad", 1); Check(false, "bad address accepted"); }
-        catch (ArgumentException) { Check(true, "invalid address rejected"); }
-        var alternate = api.EghSequence(Out(open,0).Single(), [78,0], .8, false, [false,false],
-            ("DDU-UR10-Ginger", changed.Gripper.TurckIp, changed.Gripper.IoLinkPort));
-        var setup = ((System.Collections.IEnumerable)alternate.Commands[1].ScriptVariable()).Cast<object>().First();
-        var get = setup.GetType().GetMethod("TryGetDeclaration")!;
-        object?[] parameters = [Enum.Parse(get.GetParameters()[0].ParameterType, "UR"), null];
-        get.Invoke(setup, parameters);
-        string declaration = (string)parameters[1]!;
-        Check(declaration.Contains("192.0.2.22") && declaration.Contains("255, 2081, 3") &&
-              declaration.Contains("255, 33, 2") && declaration.Contains("MOD_CMD_3") &&
-              declaration.Contains("valid[11]"), "changed gateway and port remap Modbus registers and validity bit");
-        var held = api.EghSequence(Out(open,0).Single(), [78, 32, 32, 78], .8, false, [false,true,true,false], null);
-        Check(held.Commands[1].ToString()!.Contains("Group") && held.Commands[3].ToString()!.Contains("Group"),
-            "confirmed intermediate grasp and release are hardware groups");
+            "TURCK profile change persists and keeps the robot address");
+        Check(Directory.GetFiles(Path.GetDirectoryName(temp)!, Path.GetFileName(temp) + "*.bak").Length == 1, "one backup, not one per save");
+        foreach (var bad in new[] { "192.0.2.22\"bad", "127.0.0.1", changed.RobotIp })
+        {
+            try { EghConnection.Save(temp, bad, 1); Check(false, "bad address accepted: " + bad); }
+            catch (ArgumentException) { Check(true, "invalid address rejected: " + bad); }
+        }
+        string library = Core.Gripper.EghScript.Library(Core.Gripper.EghBackend.DirectModbus,
+            new Core.Gripper.EghStation("DDU-UR10-Ginger", changed.Gripper.TurckIp, changed.Gripper.IoLinkPort));
+        Check(library.Contains("\"192.0.2.22\", 255, 2081, 3") && library.Contains("\"192.0.2.22\", 255, 33, 2") &&
+              library.Contains("DDU_EGH_CONTROL_3") && library.Contains("basic[10]"), "changed gateway and port remap registers and validity bit");
+        var part = new[] { Core.Gripper.EghPlan.FromWidth(78), Core.Gripper.EghPlan.FromWidth(32), Core.Gripper.EghPlan.FromWidth(32), Core.Gripper.EghPlan.FromWidth(78) };
+        var held = EghPathBuilder.Build(api, Out(open,0).Single(), part, .8, EghExport.UrCap102, "DDU-UR10-Ginger", single: false);
+        Check(held.Commands[1].ToString()!.Contains("Group") && held.Commands[3].ToString()!.Contains("Group") &&
+              !held.Commands[2].ToString()!.Contains("Group"), "grip, hold without a command, release");
     }
 }

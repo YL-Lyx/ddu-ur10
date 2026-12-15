@@ -14,6 +14,12 @@ public sealed record GripperSnapshot(
     string Message,     // e.g. "ready", "ready, not referenced", "another controller drives the gripper", "not connected"
     string LastResult)  // e.g. "open, 78.0 mm", "holding something 32.0 mm wide", "closed, nothing between the inserts"
 {
+    /// <summary>The last open or close the user started (the intent), null before the first.</summary>
+    public GripperAction? LastAction { get; init; }
+
+    /// <summary>The last close stopped on a part and the jaws still hold it (real EGH only).</summary>
+    public bool Holding { get; init; }
+
     public static GripperSnapshot Offline(string message) =>
         new(false, double.NaN, false, false, GripperLevel.Offline, message, "");
 }

@@ -104,8 +104,12 @@ public sealed class CellConfig
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    /// <summary>%APPDATA%\DDU_UR10\cells. Tests point DDU_UR10_CELLS at a scratch folder so they never touch the
+    /// user's profiles.</summary>
     public static string CellsFolder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DDU_UR10", "cells");
+        Environment.GetEnvironmentVariable("DDU_UR10_CELLS") is { Length: > 0 } test
+            ? test
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DDU_UR10", "cells");
 
     public string ToJson() => JsonSerializer.Serialize(this, Json);
 

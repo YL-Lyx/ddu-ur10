@@ -24,6 +24,7 @@ Yak package `DDU-UR10`, Grasshopper tab "DDU UR10". See the [native Robots workf
 | `tests/DDU.UR10.GH.Smoke` | headless Rhino check of the teleop components (Rhino.Inside, simulation only) | teleop |
 | `tools/DDU.UR10.AgentRelay` | stdio relay that Claude Desktop, Codex and Claude Code start for the Agent Connector; built into the plugin folder | teleop |
 | `tools/DDU.UR10.Probe` | diagnostics: `rtde <robot-ip>`, `dashboard <robot-ip>` (queries only), `registers <robot-ip>` (input SETUP only, no START), `script` (prints the teleop URScript, offline), `egh <turck-ip>`, `pad`, `teleop-link <robot-ip>` (read-only state and preflight); never moves the arm or the gripper, never sends a program | teleop |
+| `tools/egh_sim` | EGH program tests in URSim CB3 (Docker, this PC only): TURCK/EGH Modbus mock, SCHUNK 1.0.2 daemon mock, scenario runner | teleop |
 | `docs/` | design documents; `docs/vision/` | teleop; vision |
 | `packaging/` | Yak manifest and build scripts | teleop |
 
@@ -55,55 +56,37 @@ development, add that folder in Grasshopper: File → Special Folders → Develo
 
 ## SCHUNK EGH 80 in Robots 2.4.6
 
-Use the original **Create Program → Program Simulation**. The M output includes the moving jaws.
-No extra preview component or duplicate pose is needed. This integration is for one DDU arm and one
-EGH 80 with AUB inserts. It recognizes the two DDU tutorial exports in flange coordinates (mm).
-It moves the inserts, finger carriers and carriages rigidly, measuring the gap at the inner faces.
-The drawings named Close and Open have gaps of 20.2 and 60.2 mm. The installed AUB gap range
-is 0–78 mm (see docs/reference/teleop_spec.md, gripper section). The input meshes are never edited.
+Use the original **Create Program → Program Simulation**: its mesh output moves the jaws. There is no extra
+gripper component, timeline or duplicate target. One DDU arm and one EGH 80 with AUB inserts; the two DDU
+tutorial tool meshes (drawn at 20.2 and 60.2 mm) are recognized and never edited. Gap range 0–78 mm.
 
-* **Manual programming** — Connect either tutorial Create Tool to **EGH Action** under Grippers.
-  Give Width one list per path with one gap per target in mm. Connect Tool and Command to the
-  matching inputs on Robots Create Target. Enable these inputs via its context menu. Keep the
-  target and width lists aligned, including repeated widths. The first entry sets the initial gap.
-  A list such as 0, 78, 78, 0 opens after the second move target and closes at the last target.
-  For a single action supply one width and use the same starting Tool throughout the path.
-  A single width requests a timed action. For an entire path use a single list, not grafted values.
-* **Teleop** — Connect the original EGH Gripper and UR Teleop session to Record Targets as usual.
-  The recorder takes initial state and changes from Widths. An explicit Tool override with either
-  supported mesh can also rebuild saved records without running the teleop session.
-* **Timing** — A width change adds a post-motion Robots Wait. Full travel defaults to 0.8 seconds.
-  Lists scale time by absolute travel divided by 78. A single action uses the supplied Seconds.
-  The dynamic mesh is for visualization only. Robots collision tests still use static collision geometry.
-* **Export** — Right-click EGH Action or Record Targets. Preview only is the default for new
-  components and pre-export definitions. Explicit selections are saved in the GH file. Keep Remote
-  disconnected during editing. Do not mix the tutorial initialization or Grippers_Cmd with export.
-  Use Zone 0, MoveJ or MoveL on action targets. This plugin generates code only.
-* **Export SCHUNK 1.2.1 · Modbus** — Based on the supplied EGH.script and EGHcmd.script for
-  PolyScope 3.15.8. The controller talks directly to a TURCK FEN20-4IOL using direct mapping.
-  No PC relay or 1.0.2 daemon is used. Grip force defaults to 50% (word 512), unlike the vendor
-  sample's 100%. The live controller force input only affects Teleop. The EGH must already be
-  powered, referenced and ready. Do not run competing writers, including the PC's TURCK driver.
-* **TURCK settings…** — Edit the local station profile once from EGH Gripper, EGH Action or
-  Record Targets. The IP and IO-Link port (1–4) apply to Teleop and the next Modbus export.
-  Manual export defaults to Ginger. Profile and Robot System must match. Recompute other open
-  definitions and regenerate previously saved programs. Pendant installation settings are separate.
-* **Export EGH 1.0.2 · XML-RPC** — The legacy route requires the tutorial's compatible SCHUNK
-  service on the controller (localhost port 40408). Its gateway is configured on the pendant.
-  No automatic fallback. 1.0.1 lacks the same isCmdActive method. Neither route resets global
-  robot I/O, TCP, gravity or payload. Robots owns the Tool. Verify the actual installation TCP
-  before commissioning (sample 200.12 mm vs. GH 187.5 mm).
-* **Semantics** — The first list width is checked before motion and must already match the physical
-  open (78) or closed (0) state. Later transitions to 0 request a grip, 78 requests release.
-  The tutorial grip parameters are used, not the live controller force setting. Gripping an empty
-  space halts on unconfirmed grasp. A new measured grasp with a positive held width retains grip
-  semantics. Unmarked intermediate widths remain preview-only. A single manual action belongs
-  on a subsequent target, never the first pose. Do not repeat a single command across a list.
-* **Timing** — Native movement completes before the command. The simulation wait is the minimum
-  dwell, followed by feedback checks. Delayed completion can lengthen the real cycle. Animation
-  does not measure actual contact or controller latency. Verify the generated program on the
-  configured controller before production use.
-* **Regression** — Build the solution, then run
-  `dotnet run --project tests/DDU.UR10.GH.Smoke -- --egh-example <tutorial.gh> <recording.gh> <new-example.gh>`
-  with the DDU basics tutorial and a Ginger recording with at least three poses and a final gap change.
-  The example includes joint data from the recording. Only passive mesh and recording data are read.
+* **Gap per target** — 78 is open, 0 closes on nothing, a value between grips a part that wide. The first
+  gap is the start state and is checked before the first move. A command is sent only when the state changes.
+  A part must be released (78) before another grip; closing on nothing and then gripping is refused.
+* **Manual (workflow A)** — Create Tool → **EGH Action** (Width: one gap per target) → Tool and Command of
+  Robots Create Target (enable both inputs on Create Target) → Create Program → Program Simulation.
+  A single gap is one action at that target.
+* **Teleop (workflow B)** — EGH Gripper → UR Teleop → **Record Targets** → Create Program. The recorder
+  stores what the gripper did (last command, part held, force, result). Recordings made before that are read
+  by width: 78 open, 0 closed on nothing, other widths refused.
+* **Gripper code** — right-click EGH Action or Record Targets: **Preview** (default: animation and waits only),
+  **Direct Modbus** (the program drives the TURCK; nothing to install) or **SCHUNK URCap 1.0.2** (the program
+  calls the installed URCap). Gripper targets need Zone 0 and MoveJ/MoveL. Force 50 / 75 / 100 % on EGH Action;
+  recordings keep their own force.
+* **Timing** — full stroke 0.8 s, scaled by travel; the same wait is in the program. After the wait the program
+  waits for the gripper to confirm the expected state (up to 3 s), else it stops the gripper and halts with a
+  `DDU EGH:` message.
+* **TURCK settings…** — IP and IO-Link port in the cell profile (`%APPDATA%\DDU_UR10\cells`), shared by Teleop
+  and Direct Modbus. Regenerate saved programs after a change.
+* **Tool, TCP and payload** come from Create Tool; the plugin never changes them, nor the pendant's settings.
+
+Not yet run on Ginger. Compatibility, the driver comparison, the problems fixed, test results and the
+checks before the first run: [docs/egh_hardware.md](docs/egh_hardware.md). Example programs:
+[docs/egh_examples](docs/egh_examples).
+
+Tests: `dotnet run --project tests/DDU.UR10.GH.Smoke -- --egh-example <tutorial.gh> <recording.gh> <new-example.gh>`
+(both workflows, both backends, timing), `--check-definition <file.gh>` (opens a definition with Run off and
+Mode Sim, exports its recordings in memory, never saves), and `python tools/egh_sim/run_ursim.py`
+(URSim CB3 3.15.8 in Docker with TURCK/EGH and URCap mocks on this PC only; `--generated <folder>` runs
+programs written by Grasshopper).
+

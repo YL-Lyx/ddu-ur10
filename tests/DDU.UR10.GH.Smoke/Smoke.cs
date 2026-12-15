@@ -57,6 +57,9 @@ internal static partial class Smoke
             if (args is ["--robots-example", var source, var dest]) RobotsExample(source, dest);
             else if (args is ["--egh-example", var tutorial, var record, var example]) RobotsExample(tutorial, example, record);
             else if (args is ["--add-agent", var gh, var output]) AddAgentTo(gh, output);
+            else if (args is ["--teleop-notes", var teleop, var teleopOut]) TeleopNotes(teleop, teleopOut);
+            else if (args is ["--check-definition", var definition]) CheckDefinition(definition, null);
+            else if (args is ["--check-definition", var definition2, var prefix]) CheckDefinition(definition2, prefix);
             else if (args.Contains("--agent")) Agent();
             else
             {

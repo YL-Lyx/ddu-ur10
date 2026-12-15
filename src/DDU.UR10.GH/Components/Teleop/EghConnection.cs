@@ -1,52 +1,49 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows.Forms;
+using DDU.UR10.Core.Gripper;
 using DDU.UR10.Core.Teleop;
 using Grasshopper.Kernel;
 
 namespace DDU.UR10.GH.Components.Teleop;
 
-// One source of truth for the live driver and exported programs. No connection is opened here.
+/// <summary>
+/// The TURCK address and IO-Link port, read from and saved to the cell profile (%APPDATA%\DDU_UR10\cells\&lt;cell&gt;.json,
+/// gripper.turck_ip / gripper.io_link_port). One source for the live driver (EGH Gripper) and for the direct Modbus
+/// export. Distinct from the robot address (robot_ip) and from the URCap daemon (127.0.0.1:40408 on the controller).
+/// No connection is opened here.
+/// </summary>
 internal static class EghConnection
 {
-    internal static (string Robot, string Ip, int Port) Load(string robot)
+    internal static EghStation Load(string robot)
     {
         try
         {
             var c = Profile(robot);
-            Check(c.Gripper.TurckIp, c.Gripper.IoLinkPort);
+            var station = new EghStation(robot, c.Gripper.TurckIp, c.Gripper.IoLinkPort);
+            station.Validate();
             if (c.Gripper.TurckIp == c.RobotIp) throw new ArgumentException("TURCK and UR10 IP addresses must differ.");
-            if (!RealLinks.IsFree("turck " + c.Gripper.TurckIp, Guid.Empty, out var reason) ||
-                !RealLinks.IsFree("robot " + c.RobotIp, Guid.Empty, out reason))
-                throw new ArgumentException(reason);
-            return (robot, c.Gripper.TurckIp, c.Gripper.IoLinkPort);
+            return station;
         }
         catch (Exception e) { throw new ArgumentException($"EGH settings: {e.Message}", e); }
     }
 
+    /// <summary>A warning when this Rhino holds a live link to the TURCK: the exported program and Teleop would then
+    /// drive the gripper together.</summary>
+    internal static string? InUse(EghStation station) =>
+        RealLinks.IsFree("turck " + station.TurckIp, Guid.Empty, out _) ? null
+            : $"Teleop is connected to TURCK {station.TurckIp}. Stop it (EGH Gripper Mode Sim or Off) before running the exported program on the robot.";
+
     static CellConfig Profile(string robot)
     {
-        string profile = robot switch
-        {
-            "DDU-UR10-Ginger" => "Ginger",
-            "DDU-UR10-Fred" => "Fred",
-            _ => throw new ArgumentException("Select a DDU EGH station.")
-        };
+        string profile = RobotBinding.ProfileName(robot) ?? throw new ArgumentException("Select a DDU EGH station.");
         var cell = CellConfig.LoadByName(profile);
-        if (cell.Name != profile || cell.Gripper.Type != "EGH" || cell.Gripper.OpenWidthMm != 78)
+        if (cell.Name != profile || cell.Gripper.Type != "EGH" || cell.Gripper.OpenWidthMm != EghPlan.OpenWidthMm)
             throw new ArgumentException("This profile does not specify the DDU EGH 80 with AUB inserts.");
         return cell;
     }
 
-    static void Check(string ip, int port)
-    {
-        if (port is < 1 or > 4 || !IPAddress.TryParse(ip, out var address) ||
-            address.AddressFamily != AddressFamily.InterNetwork || address.ToString() != ip ||
-            IPAddress.IsLoopback(address) || address.GetAddressBytes()[0] is 0 or >= 224)
-            throw new ArgumentException("Enter a TURCK unicast IPv4 address and IO-Link port 1–4.");
-    }
+    static void Check(string ip, int port) => new EghStation("", ip, port).Validate();
 
     internal static void Save(string path, string ip, int port)
     {
@@ -64,7 +61,7 @@ internal static class EghConnection
         grip["io_link_port"] = port;
         var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllText(tmp, json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        File.Replace(tmp, path, path + ".before-egh-" + Guid.NewGuid().ToString("N") + ".bak");
+        File.Replace(tmp, path, path + ".bak");     // one backup: the profile before the last change
     }
 
     internal static void Edit(GH_Component component, string robot)
@@ -83,7 +80,7 @@ internal static class EghConnection
             form.Controls.AddRange([new Label { Left = 18, Top = 21, Text = "TURCK IPv4" }, ip,
                 new Label { Left = 18, Top = 56, Text = "IO-Link port" }, port,
                 new Label { Left = 18, Top = 87, Width = 340, Height = 46,
-                    Text = "Shared by Teleop and SCHUNK 1.2.1 export. Recompute other open definitions and regenerate saved programs." }, save, cancel]);
+                    Text = "Saved in the cell profile. Shared by EGH Gripper (Teleop) and the direct Modbus export." }, save, cancel]);
             form.AcceptButton = save;
             form.CancelButton = cancel;
             if (form.ShowDialog() != DialogResult.OK) return;
