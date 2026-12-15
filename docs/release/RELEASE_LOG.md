@@ -1,0 +1,70 @@
+# DDU-UR10 release log (resumable)
+
+Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evidence\…` (private, not distributed).
+
+## Current state – 2026-12-15 (UTC ≈ 12:50)
+
+**Public state:** nothing published. Rhino 8: private prototype built and validated locally. Rhino 9: blocked.
+**Installation outcome:** ASSISTED at best (Robots separate); not accepted by the owner yet. **Gate C: HOLD**
+(`GATE_C_2026-12-15.md`).
+
+### Candidate
+
+| Item | Value |
+|---|---|
+| Baseline | `main` `4ecce8f` + uncommitted EGH work found in `C:\dev\ddu-ur10` |
+| Frozen input | `c537c79` (branch `egh-audit`): byte-identical to that working tree (tracked diff empty, 6 untracked files equal by blob hash) |
+| Release branch | `release` in worktree `C:\dev\ddu-ur10-release` (main's working tree untouched) |
+| Version / name | 0.1.0 / `DDU-UR10` (free on yak.rhino3d.com and test.yak.rhino3d.com, HTTP 404, 2026-12-15; not reserved) |
+| R8 package | `ddu-ur10-0.1.0-rh8_31-win.yak`, built from `f1e9154`, payload reproducible (two builds identical per file; the .yak differs only by zip timestamps) |
+| Tools | .NET SDK 9.0.321, Rhino 8.31.26126.13431, Yak 0.15.0, Robots 2.4.6, Windows 10 Home 19045 x64, en-DE |
+
+### Done in this assignment
+
+1. Audit of repo, worktrees, uncommitted work, build, dependency loading, startup, listeners, data folders, assets,
+   driver evidence (`E:\EGH Gripper`), licences; official docs rechecked (SUPPORT_MATRIX.md lists sources and dates).
+2. Fixes (each with a regression test, all suites repeated):
+   - **R07** camera TLS / certificate store (`src/DDU.UR10.Vision/Certificates.cs`), test
+     `CertificateTests.ContextLeavesTheWindowsCertificateStoresAlone`.
+   - Relay tests bound to Debug (`tests/DDU.UR10.Core.Tests/RelayTests.cs`).
+   - Second-copy diagnosis at load (`src/DDU.UR10.GH/InstallCheck.cs`, `DDU_UR10Info.cs`), smoke `install check` cases.
+   - Smoke harness: load from a package folder (`DDU_UR10_PLUGIN_DIR`), assembly-location report, honest `--no-robots`.
+3. Packaging: `packaging/Build-Package.ps1`, `Test-Package.ps1`, `Publish-Package.ps1`, `payload.json`,
+   `manifest.template.yml`, `icon.png`.
+4. Docs: this folder.
+
+### Test results on Rhino 8.31 / Windows 10 (this PC)
+
+| Suite | First run on `c537c79` | Latest |
+|---|---|---|
+| Core | 119/121 – relay tests looked in `Debug` (fixed) | 121/121 |
+| Vision | 19/20 – `CertificateTests.NewAddressReissuesAndKeepsTheOldOne` (R07, fixed) | 21/21, three runs |
+| GH smoke (Robots) | 87/87 | 91/91 from the unpacked package |
+| GH smoke `--no-robots` | 87/87 (Robots was in fact loadable) | 92/92 from the unpacked package; Robots loaded later only by Grasshopper's own library loader |
+| `--robots-example` (tutorial copy) | — | 22/22 |
+| `--egh-example` (tutorial + recording copies) | — | 51/51; arrival gap 0 → 39 → 78 mm, rewind 0, blended action targets rejected for hardware export |
+| Test-Package | — | 29/30: only `licence-files` fails (prototype) |
+
+Logs: `evidence\*.log`, package reports in `artifacts\release\0.1.0\rh8\<stage>\out\`.
+
+### Not done / blocked (see RISK_REGISTER.md)
+
+- Rhino 9 build and tests (R01, R02). Real Rhino UI install from a package source, restart, example in the UI: Rhino
+  runs as administrator on this PC and the dev profile has a Grasshopper developer folder; needs a clean PC/account.
+- Independent testers, Windows 11, ARM, Smart App Control, offline/proxy cases, update/uninstall: TESTER_KIT.md ready.
+- Test-server and public push: licence, rights, publisher account undecided; Yak.exe firewalled here (R13).
+- Hardware: none (by assignment).
+
+### Next actions (owner decisions first)
+
+1. Decide the licence and add `packaging/legal/LICENSE.txt` + `THIRD-PARTY-NOTICES.txt` (R05); confirm RTDE provenance.
+2. Name the publishing Rhino Account, author text and support contact (R06).
+3. Accept or reject the ASSISTED installation promise (R03).
+4. Clear or replace the example assets: `DDU_Robots.xml/.3dm` and the SCHUNK meshes (R04).
+5. Decide on real station addresses in the public binary (R09) and on listeners at definition open (R08, with the
+   vision and teleop owners).
+6. Merge the EGH audit's result into `release` and repeat every suite (R20).
+7. Provide a Windows 11 x64 PC with Rhino 8 (latest SR) and Rhino 9; approve the .NET 10 SDK download (R02).
+8. Then: Gate A on both hosts → test server (from a PC where Yak.exe may connect) → testers → Gate C → publish → Gate D.
+9. Optional cleanup on this PC (owner OK needed): remove the 101 stale "DDU UR10 Camera Local CA" certificates from the
+   CurrentUser and LocalMachine Intermediate CA stores (R07).
