@@ -39,7 +39,7 @@ internal static partial class Smoke
         "Recorded targets go to Create Program. Show Program Simulation to preview them.\n\n" + AgentNotes;
 
     // Extract only passive mesh data from the tutorial. Never load its Remote, scripts or commands.
-    static void RobotsExample(string source, string destination)
+    static void RobotsExample(string source, string destination, string? recording = null)
     {
         if (Path.GetFullPath(source).Equals(Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a separate example path.");
@@ -100,7 +100,7 @@ internal static partial class Smoke
             doc.AddObject(g, false);
         }
 
-        Panel("Notes", 40, 40, 360, 470, RobotsNotes);
+        if (recording == null) Panel("Notes", 40, 40, 360, 470, RobotsNotes);
 
         // 1 Robot and tools (Robots)
         var name = Place(new Param_String { NickName = "Robot name" }, 470, 90);
@@ -134,6 +134,12 @@ internal static partial class Smoke
             return c;
         }
         var open = Tool(43, "Open", 200);
+        if (recording != null)
+        {
+            robot.Hidden = open.Hidden = true;
+            EghExample(doc, recording, destination, robot, open, Native);
+            return;
+        }
         var close = Tool(44, "Close", 330);
         robot.Hidden = open.Hidden = close.Hidden = true;
         Group("1  Robot and gripper tools (Robots)", Color.FromArgb(150, 200, 200, 200), name, robot, open, close);
@@ -278,11 +284,23 @@ internal static partial class Smoke
         foreach (var w in Out(program, 3)) Console.WriteLine("Robots warning: " + w);
         var tools = Out(rec, 0).Select(t => t.ScriptVariable()).Select(t => t.GetType().GetProperty("Tool")?.GetValue(t))
             .Select(t => t?.GetType().GetProperty("Name")?.GetValue(t)?.ToString()).ToArray();
-        Check(tools is ["Drawing_GripperOpen", "Drawing_GripperClose"], $"recorded tools {string.Join(", ", tools)}");
+        Check(tools is ["Drawing_GripperClose", "Drawing_GripperClose"], $"recorded tools {string.Join(", ", tools)}");
         Check(session != null && tele.Session == session, "same session across tool changes");
         Check(Out(rec, 0).Count == 2 && Out(rec, 1).Count == 2, "two recorded targets and widths");
         Check(Out(program, 0).Count == 1 && Out(program, 3).Count == 0 && Out(program, 4).Count == 0 && Out(simulation, 0).Count >= 8,
             "Create Program and Program Simulation");
+
+        rec.DirectEgh = false;
+        rec.ExportEgh = true;
+        rec.ExpireSolution(false);
+        Solve(doc);
+        var export = string.Join("\n", Out(program, 1).Cast<GH_String>().Select(item => item.Value));
+        Check(export.Split(".cmdGrip(").Length == 2 && !export.Contains(".cmdRelease(")
+              && export.LastIndexOf("movej(", StringComparison.Ordinal) < export.IndexOf(".cmdGrip(", StringComparison.Ordinal)
+              && Out(simulation, 0).Count == 8, "live Sim recording exports one post-arrival grip and still animates");
+        rec.ExportEgh = false;
+        rec.ExpireSolution(false);
+        Solve(doc);
 
         // The Agent Connector on the Sim session (connector.json is in the smoke run's temporary folder).
         try

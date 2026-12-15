@@ -312,7 +312,8 @@ public class TeleopComponent : GH_Component
     /// <summary>Poses the Robots model (arm and tool meshes) at q for the preview; returns the target and the TCP.</summary>
     (IGH_Goo Target, Plane Tcp) PoseNative(RobotBinding binding, double[] q, double units)
     {
-        var target = binding.Joint(q, binding.Tool);
+        var pair = binding.Pair;
+        var target = binding.Joint(q, pair?.PreviewTool(pair.Gripper.Snapshot.WidthMm) ?? binding.Tool);
         var (tcpPlane, meshes) = binding.Api.SolvePose(binding.System, target, !Hidden);
         double scale = units / 1000;
         tcpPlane.Origin = (Point3d)((Vector3d)tcpPlane.Origin * scale);

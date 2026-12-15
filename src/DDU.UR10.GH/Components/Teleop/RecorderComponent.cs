@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
 using DDU.UR10.Core.Kinematics;
+using DDU.UR10.Core.Gripper;
 using DDU.UR10.Core.Teleop;
 using DDU.UR10.GH.Bridge;
 using GH_IO.Serialization;
@@ -16,6 +17,8 @@ namespace DDU.UR10.GH.Components.Teleop;
 /// <summary>One recorded pose: joints, TCP pose (metres, robot base) and the gripper opening at that moment.</summary>
 internal sealed record RecordedPoint(double[] Q, Pose Tcp, double GripperMm, DateTime Utc)
 {
+    public bool Held { get; init; }
+    public bool Unsettled { get; init; }
     public string? ToolName { get; init; }
     public string? SystemName { get; init; }
     public string Serialize()
@@ -56,6 +59,10 @@ public class RecorderComponent : GH_Component
     readonly List<RecordedPoint> points = [];
     TeleopSession? subscribed;
     TeleopHandle? source;
+    internal bool ExportEgh { get; set; }
+    internal bool DirectEgh { get; set; } = true;
+    string DriverLabel => DirectEgh ? "EGH 1.2.1" : "EGH 1.0.2";
+    string Station => source?.Binding?.Name ?? points.FirstOrDefault()?.SystemName ?? "DDU-UR10-Ginger";
     bool recordHeld, undoHeld, clearHeld, primed;
     string lastEvent = "";
 
@@ -105,6 +112,7 @@ public class RecorderComponent : GH_Component
 
     protected override void SolveInstance(IGH_DataAccess da)
     {
+        if (Native && ExportEgh) Message = DriverLabel;
         object? sessionIn = null;
         da.GetData(0, ref sessionIn);
         bool record = false, undo = false, clear = false;
@@ -157,6 +165,8 @@ public class RecorderComponent : GH_Component
             try { RobotBinding.RequireApi().ToolInfo(tool); }
             catch (Exception e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message); return; }
         }
+        var asset = tool ?? binding?.Pair?.CloseTool ?? binding?.Pair?.OpenTool ?? binding?.Tool;
+        bool egh = Native && asset != null && robots?.IsEgh(asset) == true;
         bool unresolved = false;
         for (int i = 0; i < points.Count; i++)
         {
@@ -172,6 +182,12 @@ public class RecorderComponent : GH_Component
                 else if (pt.ToolName != null)
                 {
                     if (pt.ToolName.Length == 0) selected = null;
+                    else if (egh && pt.ToolName is "Drawing_GripperClose" or "Drawing_GripperOpen" &&
+                             binding.Api.ToolInfo(asset).Name is "Drawing_GripperClose" or "Drawing_GripperOpen")
+                    {
+                        // The old recording stores one tool name per end state. Either drawing is sufficient.
+                        selected = asset;
+                    }
                     else
                     {
                         selected = new[] { selected, binding.Pair?.OpenTool, binding.Pair?.CloseTool }
@@ -190,11 +206,49 @@ public class RecorderComponent : GH_Component
             if (unresolved) targets.Clear();
             if (unresolved) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Reconnect the original Session or Tool to rebuild the saved targets.");
             if (robots == null) AddRuntimeMessage(GH_RuntimeMessageLevel.Error, RobotsBridge.Status);
+            string animation = "";
+            if (ExportEgh && points.Count > 0)
+            {
+                string? error = handle?.Session?.Mode == TeleopMode.Real || binding?.Pair?.Gripper is EghGripper
+                    ? "Stop real Teleop and disconnect its TURCK driver before exporting SCHUNK commands."
+                    : !egh || targets.Count != points.Count ? "SCHUNK export requires a resolved EGH Tool for every target."
+                    : points.Any(p => p.Unsettled || !double.IsFinite(p.GripperMm) || p.GripperMm is < 0 or > 78)
+                    ? "Cannot export an unknown, moving or invalid EGH state. Record after the jaws settle." : null;
+                if (error != null) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, error); return; }
+            }
+            if (robots != null && targets.Count > 0 && grip.Any(w => double.IsFinite(w.Value)))
+            {
+                var widths = grip.Select(w => w.Value).ToArray();
+                if (asset != null && egh)
+                {
+                    if (widths.Any(w => !double.IsFinite(w) || w < 0 || w > 78))
+                        AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Missing or out-of-range gap. EGH animation disabled for this recording.");
+                    else
+                    {
+                        // A held part can settle slightly. Do not send a second grip on sensor jitter.
+                        for (int i = 1; i < widths.Length; i++)
+                            if (points[i].Held && points[i - 1].Held && Math.Abs(widths[i] - widths[i - 1]) < 0.5)
+                                widths[i] = widths[i - 1];
+                        try
+                        {
+                            var sequence = robots.EghSequence(asset, widths, .8, false,
+                                ExportEgh ? points.Select(p => p.Held).ToArray() : null,
+                                ExportEgh && DirectEgh ? EghConnection.Load(Station) : null);
+                            for (int i = 0; i < targets.Count; i++)
+                                targets[i] = robots.EghTarget(targets[i], sequence.Tool, sequence.Commands[i]);
+                            animation = ExportEgh ? " · " + DriverLabel + " export" : " · EGH preview · waits only, no hardware commands";
+                        }
+                        catch (ArgumentException e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message); return; }
+                    }
+                }
+                else if (GripperChanges() > 0)
+                    AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Connect the DDU EGH 80 AUB Tool for continuous gripper animation.");
+            }
             da.SetDataList(0, targets);
             da.SetDataList(1, grip);
-            da.SetData(2, $"{points.Count} poses · {lastEvent}");
-            Message = $"{points.Count} poses";
-            if (GripperChanges() > 0) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "Recorded widths are measurements. Targets contain no gripper commands.");
+            da.SetData(2, $"{points.Count} poses · {lastEvent}{animation}");
+            Message = ExportEgh ? $"{points.Count} poses · {DriverLabel}" : $"{points.Count} poses";
+            if (!ExportEgh && animation.Length != 0 && GripperChanges() > 0) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, "EGH preview only. Animation adds waits to generated code. No hardware gripper commands.");
             return;
         }
         da.SetDataTree(0, tree);
@@ -261,7 +315,12 @@ public class RecorderComponent : GH_Component
                 plane.OriginX / 1000, plane.OriginY / 1000, plane.OriginZ / 1000);
         }
         points.Add(new RecordedPoint((double[])st.Q.Clone(), tcp, width, DateTime.UtcNow)
-            { ToolName = recordedTool, SystemName = recordedSystem });
+            {
+                ToolName = recordedTool, SystemName = recordedSystem,
+                Unsettled = st.Gripper is { Busy: true } or { Connected: false } or { Ready: false },
+                Held = s!.Gripper is EghGripper { LastCommand: { Outcome: EghOutcome.Gripped } result }
+                    && Math.Abs(result.WidthMm - width) < .5
+            });
         lastEvent = $"pose {points.Count} recorded";
         s!.Engine.Log("info", $"recorder: pose {points.Count} recorded");
         RecordUndo("Record pose");
@@ -297,6 +356,23 @@ public class RecorderComponent : GH_Component
     protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)
     {
         base.AppendAdditionalComponentMenuItems(menu);
+        if (!Native) { AppendRecorderItems(menu); return; }
+        void Mode(bool export, bool direct)
+        {
+            RecordUndoEvent("Change EGH export");
+            ExportEgh = export;
+            DirectEgh = direct;
+            ExpireSolution(true);
+        }
+        Menu_AppendItem(menu, "Preview only", (_, _) => Mode(false, true), true, !ExportEgh);
+        Menu_AppendItem(menu, "Export SCHUNK 1.2.1 · Modbus", (_, _) => Mode(true, true), true, ExportEgh && DirectEgh);
+        Menu_AppendItem(menu, "Export EGH 1.0.2 · XML-RPC", (_, _) => Mode(true, false), true, ExportEgh && !DirectEgh);
+        Menu_AppendItem(menu, "TURCK settings…", (_, _) => EghConnection.Edit(this, Station));
+        AppendRecorderItems(menu);
+    }
+
+    void AppendRecorderItems(ToolStripDropDown menu)
+    {
         Menu_AppendItem(menu, "Record the current pose", (_, _) => { Record(subscribed); ExpireSolution(true); }, subscribed is not null);
         Menu_AppendItem(menu, "Delete the last pose", (_, _) => { Undo(); ExpireSolution(true); }, points.Count > 0);
         Menu_AppendItem(menu, "Delete all poses…", (_, _) => AskClear(), points.Count > 0);
@@ -304,11 +380,15 @@ public class RecorderComponent : GH_Component
 
     public override bool Write(GH_IWriter writer)
     {
+        if (Native) writer.SetBoolean("ExportEgh", ExportEgh);
+        if (Native) writer.SetBoolean("DirectEgh", DirectEgh);
         writer.SetInt32("RecorderFormat", Format);
         writer.SetInt32("Count", points.Count);
         for (int i = 0; i < points.Count; i++)
         {
             writer.SetString("Point", i, points[i].Serialize());
+            if (points[i].Held) writer.SetBoolean("Held", i, true);
+            if (points[i].Unsettled) writer.SetBoolean("Unsettled", i, true);
             if (points[i].ToolName is { } tool) writer.SetString("ToolName", i, tool);
             if (points[i].SystemName is { } robot) writer.SetString("SystemName", i, robot);
         }
@@ -318,6 +398,8 @@ public class RecorderComponent : GH_Component
     public override bool Read(GH_IReader reader)
     {
         points.Clear();
+        DirectEgh = !reader.ItemExists("DirectEgh") || reader.GetBoolean("DirectEgh");
+        ExportEgh = Native && reader.ItemExists("ExportEgh") && reader.GetBoolean("ExportEgh");
         if (reader.ItemExists("RecorderFormat"))
         {
             int count = reader.ItemExists("Count") ? reader.GetInt32("Count") : 0;
@@ -327,6 +409,8 @@ public class RecorderComponent : GH_Component
                 {
                     points.Add(RecordedPoint.Parse(reader.GetString("Point", i)) with
                     {
+                        Held = reader.ItemExists("Held", i) && reader.GetBoolean("Held", i),
+                        Unsettled = reader.ItemExists("Unsettled", i) && reader.GetBoolean("Unsettled", i),
                         ToolName = reader.ItemExists("ToolName", i) ? reader.GetString("ToolName", i) : null,
                         SystemName = reader.ItemExists("SystemName", i) ? reader.GetString("SystemName", i) : null
                     });

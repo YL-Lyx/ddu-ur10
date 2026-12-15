@@ -44,7 +44,8 @@ internal static partial class Smoke
                         && t.IsAssignableFrom(typeof(TeleopComponent)) && lib == typeof(GH_AssemblyInfo));
         // With the plugin's own assembly info, a saved file lists DDU UR10 as its plugin, as when Rhino saves it.
         var info = new DDU_UR10Info();
-        Grasshopper.Instances.ComponentServer.AddProxyLibraryInfo(info);
+        if (Grasshopper.Instances.ComponentServer.FindAssembly(DDU_UR10Info.AssemblyId) == null)
+            Grasshopper.Instances.ComponentServer.AddProxyLibraryInfo(info);
         foreach (var type in typeof(TeleopComponent).Assembly.GetTypes()
                      .Where(t => !t.IsAbstract && typeof(IGH_DocumentObject).IsAssignableFrom(t) && t.GetConstructor(Type.EmptyTypes) != null))
         {
