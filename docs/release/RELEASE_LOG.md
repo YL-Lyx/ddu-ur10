@@ -2,6 +2,21 @@
 
 Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evidence\…` (private, not distributed).
 
+## PUBLISHED – 2026-12-15 15:21 UTC: DDU-UR10 0.2.0 (from 5f1e879) and DDU-UR10-Vision 0.1.0, Rhino 8
+
+Owner request (chat): other PCs have no Ginger profile, so EGH Gripper sends no Tool and the components after it fail;
+fix it and publish the update under the same version, 0.2.0.
+
+| Step | Result |
+|---|---|
+| Defect | R25: only the hidden legacy UR Cell wrote `%APPDATA%\DDU_UR10\cells\Ginger.json`; reproduced with an empty cells folder (`evidence\fresh-profile\*-before-fix.log`) |
+| Fix | `5f1e879`: shipped Ginger profile written on first use by every component (`CellConfig.Find`); EGH Gripper sends its Tool on a profile error |
+| Tests | Core 130/130; Test-Package 30/30; smoke 93/93 and 94/94; from the package, new-PC and normal profile: `--robots-example` 26/26, `--egh-example` 72/72 |
+| Gate C | `GATE_C_2026-12-15_0.2.0_5f1e879.md`: GO; supersedes the `6af8e8d` build for DDU-UR10 |
+| Test server | the rebuilt 0.2.0 cannot go there: 409, 0.2.0 already exists (the `6af8e8d` build, never public) |
+| Public server | `Publish-Package.ps1`: "Successfully published DDU-UR10 (0.2.0)", search-after `DDU-UR10 (0.2.0, 0.1.0)`; `yak push` DDU-UR10-Vision (0.1.0) succeeded |
+| Hosted files | `https://files.mcneel.com/yak/packages/DDU-UR10-0.2.0-rh8_31-win.yak` SHA-256 `c95d8eb5af9618fe73974efb057e342542e8ee137642af9cf1ba52f76aa8645d`; `https://files.mcneel.com/yak/packages/DDU-UR10-Vision-0.1.0-any-win.yak` SHA-256 `8bfa94d4bb5fa9b4582d23117ba64c442d4ec576ffd521e2ac3cec898108de15`; both identical to the tested files |
+| Still open | R23 model files not hosted (model downloads answer 404); R24 / Gate D clean-profile install; 0.1.0 stays public with the R25 defect (versions are immutable) |
 ## 0.2.0 – 2026-12-15 (UTC ≈ 14:45): vision merged, both packages on the test server, public push pending
 
 Owner request (chat): "merge and publish 0.2.0".
