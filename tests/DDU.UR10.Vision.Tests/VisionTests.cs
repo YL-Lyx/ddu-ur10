@@ -186,6 +186,34 @@ public static class CertificateTests
         finally { Directory.Delete(dir, true); }
     }
 
+    static int StoredCameraCas()
+    {
+        int n = 0;
+        foreach (var location in new[] { StoreLocation.CurrentUser, StoreLocation.LocalMachine })
+        {
+            using var store = new X509Store(StoreName.CertificateAuthority, location);
+            store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
+            n += store.Certificates.Count(c => c.Subject.StartsWith("CN=" + Certificates.CaNamePrefix, StringComparison.Ordinal));
+        }
+        return n;
+    }
+
+    /// <summary>Regression: the TLS context must never add the local CA to a Windows certificate store.</summary>
+    [Test]
+    public static void ContextLeavesTheWindowsCertificateStoresAlone()
+    {
+        int before = StoredCameraCas();
+        string dir = TempDir();
+        try
+        {
+            var certs = new Certificates(dir);
+            certs.ContextFor(new[] { IPAddress.Parse("192.168.1.50") });
+            certs.ContextFor(new[] { IPAddress.Parse("172.16.0.5"), IPAddress.Parse("10.0.0.7") });
+        }
+        finally { Directory.Delete(dir, true); }
+        Assert.Equal(before, StoredCameraCas(), "camera CAs in the Windows CA stores");
+    }
+
     [Test]
     public static void NewAddressReissuesAndKeepsTheOldOne()
     {

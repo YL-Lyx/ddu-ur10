@@ -16,6 +16,17 @@ public static class Program
     public static int Main(string[] args)
     {
         string rhino = Meta("RhinoSystemDir"), gh = Meta("GrasshopperDir"), plugin = Meta("PluginDir"), robots = Meta("RobotsDir");
+        // Release checks load the plugin from an unpacked or installed package instead of the build folder.
+        if (Environment.GetEnvironmentVariable("DDU_UR10_PLUGIN_DIR") is { Length: > 0 } packaged)
+        {
+            if (!File.Exists(Path.Combine(packaged, "DDU_UR10.gha")))
+            {
+                Console.WriteLine("DDU_UR10_PLUGIN_DIR has no DDU_UR10.gha: " + packaged);
+                return 2;
+            }
+            plugin = packaged;
+        }
+        Console.WriteLine("Plugin folder: " + plugin);
         Environment.SetEnvironmentVariable("PATH", rhino + ";" + Environment.GetEnvironmentVariable("PATH"));
         string[] folders = [plugin, rhino, gh, robots, Path.Combine(rhino, "netcore")];
         AppDomain.CurrentDomain.AssemblyResolve += (_, e) => Resolve(e.Name, folders);

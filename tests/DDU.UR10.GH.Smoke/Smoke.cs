@@ -66,8 +66,23 @@ internal static partial class Smoke
             Console.WriteLine("  FAIL  unexpected " + e);
         }
         try { if (Directory.Exists(agentDir)) Directory.Delete(agentDir, true); } catch (Exception) { }
+        LoadedFrom();
         Console.WriteLine($"{passes} passed, {failures} failed ({sw.ElapsedMilliseconds} ms)");
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>Where every DDU and Robots assembly came from. Release checks need to know that the tested copy is the
+    /// packaged one, and a second copy of the same assembly (e.g. from a Grasshopper developer folder) is a failure.</summary>
+    static void LoadedFrom()
+    {
+        var loaded = AppDomain.CurrentDomain.GetAssemblies()
+            .Where(a => a.GetName().Name is { } n && (n.StartsWith("DDU", StringComparison.Ordinal) || n.StartsWith("Robots", StringComparison.Ordinal)))
+            .Where(a => a.GetName().Name != "DDU.UR10.GH.Smoke")
+            .Select(a => (Name: a.GetName().Name!, Version: a.GetName().Version, Location: a.IsDynamic ? "(dynamic)" : a.Location))
+            .OrderBy(a => a.Name).ToList();
+        foreach (var a in loaded) Console.WriteLine($"    loaded {a.Name} {a.Version} from {a.Location}");
+        var twice = loaded.GroupBy(a => a.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        Check(twice.Count == 0, "each DDU and Robots assembly is loaded once" + (twice.Count > 0 ? ": twice " + string.Join(", ", twice) : ""));
     }
 
     static T Add<T>(GH_Document doc, T obj) where T : IGH_DocumentObject
