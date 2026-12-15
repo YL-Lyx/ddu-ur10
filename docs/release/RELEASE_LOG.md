@@ -2,6 +2,21 @@
 
 Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evidence\…` (private, not distributed).
 
+## PUBLISHED – 2026-12-15 13:37 UTC: DDU-UR10 0.1.0 for Rhino 8 (ASSISTED install)
+
+| Step | Result |
+|---|---|
+| Firewall | at the owner's request the outbound rule "Rhino 8 Yak" `{1CEB31E2-9FB9-4817-9CC3-2020036441BB}` was disabled (inbound rule and the Rhino.exe rule unchanged); re-enable with `Enable-NetFirewallRule -Name '{1CEB31E2-9FB9-4817-9CC3-2020036441BB}'` |
+| Login | owner ran the browser login (`yak login`), Rhino Account of the owner |
+| Test server | pushed; listed; hosted file SHA-256 identical (`evidence\publish-test-c8f6d2d.log`) |
+| Gate C | `GATE_C_2026-12-15_GO.md`: GO for the Rhino 8 file only |
+| Public server | `yak push` "Successfully published DDU-UR10 (0.1.0) to https://yak.rhino3d.com/"; the script's immediate search-after found nothing yet (index lag, reported as failure – no retry was made); 30 s later `yak search` lists `DDU-UR10 (0.1.0)` and `https://yak.rhino3d.com/versions/DDU-UR10` lists `DDU-UR10-0.1.0-rh8_31-win.yak` (`evidence\publish-public-c8f6d2d.log`) |
+| Hosted file | `https://files.mcneel.com/yak/packages/DDU-UR10-0.1.0-rh8_31-win.yak`, SHA-256 `a3677d7a702ede7b5f2706503468967ea5b9b4ebe631638304c0865c57017a3b` = tested file |
+| Rhino 9 | not published (R01, R02) |
+| Gate D | not run: a fresh install from the public source needs a clean PC (TESTER_KIT.md) |
+
+Known tooling issue: `Publish-Package.ps1` checks the listing once, right after the push; the public index can lag.
+
 ## Update – 2026-12-15 (UTC ≈ 13:45): release candidate `c8f6d2d`
 
 - Owner decisions: licence AGPL-3.0 (R05 closed); licence/asset questions closed (R04); publish the current version
