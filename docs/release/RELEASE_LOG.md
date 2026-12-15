@@ -2,6 +2,12 @@
 
 Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evidence\…` (private, not distributed).
 
+## Merged into main – 2026-12-15 (owner request)
+
+- `main` = `6e6ff0d`: merge of `release` `fb15f62`. The EGH work that was uncommitted in `main` (identical to `c537c79`) was kept as
+  `stash@{0}` ("main uncommitted EGH work …") before the merge; `main` now has its audited version (`e0eb8c8`) and the R25 fix.
+- `main` Debug build: Core 130/130, Vision 48/48, smoke 93/93; new-PC profile `--robots-example` 26/26, `--egh-example` 72/72.
+
 ## PUBLISHED – 2026-12-15 15:21 UTC: DDU-UR10 0.2.0 (from 5f1e879) and DDU-UR10-Vision 0.1.0, Rhino 8
 
 Owner request (chat): other PCs have no Ginger profile, so EGH Gripper sends no Tool and the components after it fail;
