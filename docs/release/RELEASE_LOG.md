@@ -2,6 +2,13 @@
 
 Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evidence\…` (private, not distributed).
 
+## Models published – 2026-12-15 15:45 UTC (owner request, R23 closed)
+
+- GitHub Release `models-v1` on `YL-Lyx/ddu-ur10` (public, not marked latest): https://github.com/YL-Lyx/ddu-ur10/releases/tag/models-v1
+- 24 assets (1.49 GB) from `evidence\models-v1-assets`, checked against `catalog.json` before the upload (`evidence\models-v1-upload.log`).
+- After the upload: every asset `uploaded`, size and GitHub SHA-256 digest equal the catalog; every URL as the plugin builds it answers 200 with that length, no login.
+- Through `ModelDownloads` of the published 0.2.0 `DDU.UR10.Vision.dll` into a scratch store: aliked-n16 (1.1 s), rtmpose-hand-m (11.8 s), owlv2-base (64.6 s), all Installed and verified (`evidence\models-v1-download-check.log`; scratch store deleted).
+
 ## Merged into main – 2026-12-15 (owner request)
 
 - `main` = `6e6ff0d`: merge of `release` `fb15f62`. The EGH work that was uncommitted in `main` (identical to `c537c79`) was kept as
