@@ -66,7 +66,8 @@ public sealed partial class PhoneCameraComponent : GH_Component
             "Optional hand-eye calibration (eye-in-hand): the camera pose in the flange frame (UR tool0), optical axes: " +
             "Z = line of sight, X = image right, Y = image down.",
             GH_ParamAccess.item);
-        p.AddNumberParameter("Rate", "Rate", "Output refreshes per second while pictures arrive. 0 = only when Snapshot is pressed.",
+        p.AddNumberParameter("Rate", "Rate", "Output refreshes per second while pictures arrive (at most 8). 5 or more also asks the phone for its full rate " +
+            "(a picture every 60 ms instead of 200 ms). 0 = only when Snapshot is pressed.",
             GH_ParamAccess.item, 2.0);
         p.AddBooleanParameter("Snapshot", "Snapshot", "Connect a Button: asks the phone for a fresh high-resolution picture (1600 px).",
             GH_ParamAccess.item, false);
@@ -241,7 +242,13 @@ public sealed partial class PhoneCameraComponent : GH_Component
                 _faceDirty = true;
             }
             double since = (Stopwatch.GetTimestamp() - _lastSolve) / (double)Stopwatch.Frequency;
-            if (_newFrame && _rate > 0 && since >= 1.0 / _rate) expire = true;
+            if (_newFrame && _rate > 0 && since >= 1.0 / _rate)
+            {
+                expire = true;
+                // decode the picture here, so the solution on the UI thread finds it ready
+                if (hub.IsLive && hub.Latest is { } latest) ImageOf(latest);
+            }
+            if (_rate >= 5) hub.RequestFast(1);   // phone sends a picture every 60 ms instead of 200 ms
             bool snapshotDone;
             lock (_gate) snapshotDone = _snapshotResult is not null;
             if (snapshotDone) expire = true;
@@ -308,7 +315,7 @@ public sealed partial class PhoneCameraComponent : GH_Component
         {
             if (_image is not null && _imageSeq == frame.Seq) return _image;
             using var stream = new MemoryStream(frame.Jpeg, writable: false);
-            using var decoded = Image.FromStream(stream);
+            using var decoded = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false);
             // A copy that no longer needs the stream; downstream components may keep it.
             _image = new Bitmap(decoded);
             _imageSeq = frame.Seq;

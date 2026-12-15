@@ -20,8 +20,10 @@ public static class DepthEstimator
 
     /// <summary>Depth for the whole picture, at the network's scale (short side 504). Metres for the metric model;
     /// for the Base model the values are relative (scale unknown) and <paramref name="metric"/> must be false.</summary>
-    public static DepthImage Estimate(ModelSession session, RgbImage rgb, CameraInfo info, bool metric, CancellationToken cancel = default)
+    public static DepthImage Estimate(ModelSession session, RgbImage rgb, CameraInfo info, bool metric, CancellationToken cancel = default,
+        bool tiled = true)
     {
+        if (!tiled) return Single(session, rgb, info, metric);
         double s = Size / (double)Math.Min(rgb.Width, rgb.Height);
         int rw = Math.Max(Size, (int)Math.Round(rgb.Width * s)), rh = Math.Max(Size, (int)Math.Round(rgb.Height * s));
         var scaled = rgb.Resize(rw, rh);
@@ -64,6 +66,38 @@ public static class DepthEstimator
             ? string.Create(CultureInfo.InvariantCulture, $"Depth Anything 3 Metric-Large, f {info.Fx:0} px{(info.Source == "estimated" ? " (guessed)" : "")}")
             : "Depth Anything 3 Base (relative)";
         return new DepthImage(rw, rh, metres, measured: false, source);
+    }
+
+    /// <summary>
+    /// One pass for live use (about a third of the tiled time on a portrait picture): the whole picture scaled so its long
+    /// side is 504, centred in the 504 x 504 input on the mean colour (0 after normalising), keeping the aspect so the
+    /// focal length stays exact. The depth covers the picture at that scale (284 x 504 for 540 x 960).
+    /// </summary>
+    static DepthImage Single(ModelSession session, RgbImage rgb, CameraInfo info, bool metric)
+    {
+        double s = Size / (double)Math.Max(rgb.Width, rgb.Height);
+        int cw = Math.Max(1, (int)Math.Round(rgb.Width * s)), ch = Math.Max(1, (int)Math.Round(rgb.Height * s));
+        int x0 = (Size - cw) / 2, y0 = (Size - ch) / 2;
+        var chw = rgb.Resize(cw, ch).ToChw(Mean, Std);
+        var input = new float[3 * Size * Size];
+        for (int c = 0; c < 3; c++)
+            for (int y = 0; y < ch; y++)
+                Array.Copy(chw, (c * ch + y) * cw, input, (c * Size + y0 + y) * Size + x0, cw);
+        string inName = session.Inputs[0].Name;
+        string output = session.Outputs.FirstOrDefault(o => o.Name == "depth")?.Name ?? session.Outputs[0].Name;
+        var d = session.Run([new Tensor(inName, input, [1, 3, Size, Size])], [output])[output].Floats;
+        double fNet = info.Fx * cw / info.Width;
+        var metres = new float[cw * ch];
+        for (int y = 0; y < ch; y++)
+            for (int x = 0; x < cw; x++)
+            {
+                float v = d[(y0 + y) * Size + x0 + x];
+                metres[y * cw + x] = metric ? (float)(v * fNet / 300.0) : v;
+            }
+        string source = metric
+            ? string.Create(CultureInfo.InvariantCulture, $"Depth Anything 3 Metric-Large (one pass), f {info.Fx:0} px{(info.Source == "estimated" ? " (guessed)" : "")}")
+            : "Depth Anything 3 Base (relative, one pass)";
+        return new DepthImage(cw, ch, metres, measured: false, source);
     }
 
     /// <summary>

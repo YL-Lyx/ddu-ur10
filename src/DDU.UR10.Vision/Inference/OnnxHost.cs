@@ -87,7 +87,10 @@ public static class OnnxHost
                 if (!File.Exists(path)) continue;
                 try
                 {
-                    var asm = Assembly.LoadFrom(path);
+                    // In its own load context: other Grasshopper plugins (LunchBox ships ONNX Runtime 1.19, CPU only)
+                    // may have loaded another Microsoft.ML.OnnxRuntime and onnxruntime.dll into the process first, and
+                    // in the shared context the adapter would bind to theirs and lose DirectML.
+                    var asm = new AdapterContext(folder).LoadFromAssemblyPath(Path.GetFullPath(path));
                     var t = asm.GetType(AdapterType, throwOnError: true)!;
                     MethodInfo M(string name) => t.GetMethod(name, BindingFlags.Public | BindingFlags.Static)
                         ?? throw new MissingMethodException(AdapterType, name);
@@ -118,12 +121,33 @@ public static class OnnxHost
     {
         Resolve();
         var b = _binding ?? throw new InvalidOperationException(_status);
-        object handle = b.Open(path, gpu, 0, out string provider);
+        object handle = b.Open(path, gpu, -1, out string provider);   // -1: the high-performance GPU
         var (inNames, inTypes, inShapes) = b.Describe(handle, false);
         var (outNames, outTypes, outShapes) = b.Describe(handle, true);
         return new ModelSession(handle, provider, b.Run, b.Close,
             inNames.Select((n, i) => new TensorSpec(n, inTypes[i], inShapes[i])).ToArray(),
             outNames.Select((n, i) => new TensorSpec(n, outTypes[i], outShapes[i])).ToArray());
+    }
+}
+
+/// <summary>
+/// Load context of the adapter: its managed assemblies (ONNX Runtime and helpers) and native libraries (onnxruntime.dll,
+/// DirectML.dll) come from its own folder, whatever other plugins loaded; everything else (the framework) is shared. The
+/// adapter's methods use only framework types, so they bind across the contexts.
+/// </summary>
+sealed class AdapterContext(string folder) : System.Runtime.Loader.AssemblyLoadContext("DDU.UR10.Vision.Onnx", isCollectible: false)
+{
+    protected override Assembly? Load(AssemblyName name)
+    {
+        string path = Path.Combine(folder, name.Name + ".dll");
+        return File.Exists(path) ? LoadFromAssemblyPath(Path.GetFullPath(path)) : null;
+    }
+
+    protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
+    {
+        string file = unmanagedDllName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? unmanagedDllName : unmanagedDllName + ".dll";
+        string path = Path.Combine(folder, file);
+        return File.Exists(path) ? LoadUnmanagedDllFromPath(Path.GetFullPath(path)) : IntPtr.Zero;
     }
 }
 
@@ -170,6 +194,26 @@ public sealed class ModelSession : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_closed, this);
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                return RunLocked(inputs, outputNames);
+            }
+            finally
+            {
+                RunSeconds += (System.Diagnostics.Stopwatch.GetTimestamp() - t0) / (double)System.Diagnostics.Stopwatch.Frequency;
+                Runs++;
+            }
+        }
+    }
+
+    /// <summary>Total time spent in Run (the model itself plus copying in and out) and the number of runs.</summary>
+    public double RunSeconds { get; private set; }
+    public long Runs { get; private set; }
+
+    Dictionary<string, Tensor> RunLocked(IReadOnlyList<Tensor> inputs, string[]? outputNames)
+    {
+        {
             var (names, values, shapes) = _run(_handle, inputs.Select(t => t.Name).ToArray(), inputs.Select(t => t.Data).ToArray(),
                 inputs.Select(t => t.Shape).ToArray(), outputNames);
             var d = new Dictionary<string, Tensor>(names.Length);

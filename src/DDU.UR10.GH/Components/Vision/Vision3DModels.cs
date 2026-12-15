@@ -18,7 +18,8 @@ public sealed class EstimateDepthComponent : ModelComponent
         : base("Estimate Depth", "Depth",
             "Depth estimation for one Image (Depth Anything 3 Metric-Large). Its scale is off by tens of percent at the arm's " +
             "close range: connect the Work Plane, which must be in view, to correct it. An Image that already has measured " +
-            "depth passes through unchanged.",
+            "depth passes through unchanged. One pass over the whole picture by default (fast enough for a live camera); " +
+            "\"Sharper depth (tiles)\" in the menu runs three overlapping passes for more detail, about three times slower.",
             "Vision 3D")
     { }
 
@@ -54,19 +55,22 @@ public sealed class EstimateDepthComponent : ModelComponent
         {
             da.SetData(0, new GH_CameraImage(image));
             da.SetData(1, DeconstructImageComponent.DepthCloud(image, measured, u, 200_000));
-            da.SetData(2, Preview.DrawDepth(measured));
+            var shown = Preview.DrawDepth(measured);
+            da.SetData(2, shown);
+            Face(shown);
             da.SetData(3, "measured depth passed through: " + measured.Source);
             Message = "measured";
             return;
         }
         Pose? plane = hasPlane ? PoseConvert.ToPose(wp, u) : null;
-        string key = $"{Models.KeyOf(image)}|{(plane is Pose pp ? pp.ToString() : "")}";
+        bool tiled = Tiled;
+        string key = $"{Models.KeyOf(image)}|{(plane is Pose pp ? pp.ToString() : "")}|{tiled}";
         if (!Compute(da, key, [Models.DepthMetric], cancel =>
         {
             var s = ModelRuntime.Get(this, Models.DepthMetric, "model_fp16.onnx");
             var rgb = RgbImage.Of(image);
             var info = image.InfoOrGuess;
-            var depth = DepthEstimator.Estimate(s, rgb, info, metric: true, cancel);
+            var depth = DepthEstimator.Estimate(s, rgb, info, metric: true, cancel, tiled);
             string note;
             if (plane is Pose pl && image.Camera is not null)
             {
@@ -76,7 +80,8 @@ public sealed class EstimateDepthComponent : ModelComponent
             }
             else note = plane is null ? "no Work Plane: scale not corrected (often 10 to 100 % off up close)" : "the Image has no camera pose";
             var withDepth = image with { Depth = depth };
-            return (withDepth, note, Preview.DrawDepth(depth), Where(s));
+            var cloud = DeconstructImageComponent.DepthCloud(withDepth, depth, u, 200_000);
+            return (withDepth, note, Preview.DrawDepth(depth), Where(s), cloud);
         }, out var r) && r.withDepth is null) return;
         if (r.withDepth is null) return;
         if (r.note.StartsWith("no ", StringComparison.Ordinal) || r.note.Contains("not", StringComparison.Ordinal))
@@ -84,9 +89,30 @@ public sealed class EstimateDepthComponent : ModelComponent
         if (r.withDepth.Camera is null)
             AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "The Image has no camera pose: Points cannot be placed in Rhino world.");
         da.SetData(0, new GH_CameraImage(r.withDepth));
-        da.SetData(1, DeconstructImageComponent.DepthCloud(r.withDepth, r.withDepth.Depth!, u, 200_000));
+        da.SetData(1, r.cloud);
         da.SetData(2, r.Item3);
+        Face(r.Item3);
         da.SetData(3, $"estimated ({r.Item4}); {r.note}");
-        Message = "estimated";
+    }
+
+    /// <summary>Three overlapping passes instead of one: more detail, about three times the time.</summary>
+    internal bool Tiled { get; set; }
+
+    protected override void AppendAdditionalComponentMenuItems(System.Windows.Forms.ToolStripDropDown menu)
+    {
+        base.AppendAdditionalComponentMenuItems(menu);
+        Menu_AppendItem(menu, "Sharper depth (tiles, about 3x slower)", (_, _) => { Tiled = !Tiled; ExpireSolution(true); }, true, Tiled);
+    }
+
+    public override bool Write(GH_IO.Serialization.GH_IWriter writer)
+    {
+        writer.SetBoolean("Tiled", Tiled);
+        return base.Write(writer);
+    }
+
+    public override bool Read(GH_IO.Serialization.GH_IReader reader)
+    {
+        if (reader.ItemExists("Tiled")) Tiled = reader.GetBoolean("Tiled");
+        return base.Read(reader);
     }
 }

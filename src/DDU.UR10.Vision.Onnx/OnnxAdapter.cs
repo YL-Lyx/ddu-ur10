@@ -38,7 +38,9 @@ public static class OnnxAdapter
         }
     }
 
-    /// <summary>Opens a model. <paramref name="provider"/> says what runs it: "DirectML (GPU name)" or "CPU (reason)".</summary>
+    /// <summary>Opens a model. <paramref name="provider"/> says what runs it: "DirectML (GPU name)" or "CPU (reason)".
+    /// <paramref name="deviceId"/> below 0 means the high-performance GPU (the discrete one on a laptop), chosen by
+    /// DirectML itself; 0 or more is a DXGI adapter number.</summary>
     public static object Open(string modelPath, bool gpu, int deviceId, out string provider)
     {
         LoadNative();
@@ -53,10 +55,24 @@ public static class OnnxAdapter
                     ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
                     GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
                     LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR,
+                    // The GPU does the work: one CPU thread for the few CPU nodes, and no spinning. Every session has
+                    // its own CPU thread pool (one thread per core by default) whose threads spin while waiting; with
+                    // several models open that alone saturates the CPU and starves Rhino.
+                    IntraOpNumThreads = 1,
+                    InterOpNumThreads = 1,
                 };
-                options.AppendExecutionProvider_DML(deviceId);
+                options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+                options.AddSessionConfigEntry("session.inter_op.allow_spinning", "0");
+                if (deviceId < 0)
+                    options.AppendExecutionProvider("DML", new Dictionary<string, string>
+                    {
+                        // Without these, device 0 is the GPU Windows lists first, often the integrated one.
+                        ["performance_preference"] = "high_performance",
+                        ["device_filter"] = "gpu",
+                    });
+                else options.AppendExecutionProvider_DML(deviceId);
                 var session = new InferenceSession(modelPath, options);
-                provider = "DirectML" + (deviceId == 0 ? "" : $" device {deviceId}");
+                provider = "DirectML (" + (deviceId < 0 ? HighPerformanceGpu() : $"device {deviceId}") + ")";
                 return session;
             }
             catch (Exception e)
@@ -70,14 +86,40 @@ public static class OnnxAdapter
         return OpenCpu(modelPath);
     }
 
+    static string? _gpuName;
+
+    /// <summary>Name of the GPU DirectML picks for "high_performance", for status texts.</summary>
+    static string HighPerformanceGpu()
+    {
+        if (_gpuName is not null) return _gpuName;
+        string name = "high-performance GPU";
+        try
+        {
+            var dml = OrtEnv.Instance().GetEpDevices().Where(d => d.EpName == "DmlExecutionProvider").ToList();
+            var best = dml.FirstOrDefault(d => d.HardwareDevice.Metadata.Entries.TryGetValue("DxgiHighPerformanceIndex", out var i) && i == "0")
+                ?? dml.FirstOrDefault();
+            if (best is not null)
+            {
+                var hw = best.HardwareDevice;
+                name = hw.Metadata.Entries.TryGetValue("Description", out var d) && d.Length > 0 ? d : $"{hw.Vendor} {hw.DeviceId:X4}";
+            }
+        }
+        catch (Exception) { }
+        return _gpuName = name;
+    }
+
     static InferenceSession OpenCpu(string modelPath)
     {
         var options = new SessionOptions
         {
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR,
+            // Half the logical processors (the physical cores here), leaving the rest to Rhino and the GPU models.
             IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2),
+            InterOpNumThreads = 1,
         };
+        options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+        options.AddSessionConfigEntry("session.inter_op.allow_spinning", "0");
         return new InferenceSession(modelPath, options);
     }
 
@@ -111,54 +153,73 @@ public static class OnnxAdapter
     };
 
     /// <summary>Runs the model. Arrays are float[], long[], int[], bool[] or byte[]; float[] goes to float16 inputs as
-    /// needed. Outputs come back as float[] (also for float16), long[], int[], bool[] or byte[].</summary>
+    /// needed. Outputs come back as float[] (also for float16), long[], int[], bool[] or byte[]. Inputs are passed by
+    /// pinning the arrays (no copy); float16 is converted with SIMD; outputs are copied as whole memory blocks.</summary>
     public static (string[] Names, Array[] Values, long[][] Shapes) Run(object session, string[] names, Array[] values, long[][] shapes,
         string[]? outputNames)
     {
         var s = (InferenceSession)session;
-        var inputs = new List<NamedOnnxValue>(names.Length);
-        for (int i = 0; i < names.Length; i++)
+        var inputs = new List<OrtValue>(names.Length);
+        try
         {
-            var dims = shapes[i].Select(d => (int)d).ToArray();
-            bool half = s.InputMetadata.TryGetValue(names[i], out var m) && m.ElementDataType == TensorElementType.Float16;
-            NamedOnnxValue v = values[i] switch
+            for (int i = 0; i < names.Length; i++)
             {
-                float[] f when half => NamedOnnxValue.CreateFromTensor(names[i], new DenseTensor<Float16>(f.Select(x => (Float16)x).ToArray(), dims)),
-                float[] f => NamedOnnxValue.CreateFromTensor(names[i], new DenseTensor<float>(f, dims)),
-                long[] l => NamedOnnxValue.CreateFromTensor(names[i], new DenseTensor<long>(l, dims)),
-                int[] n => NamedOnnxValue.CreateFromTensor(names[i], new DenseTensor<int>(n, dims)),
-                bool[] b => NamedOnnxValue.CreateFromTensor(names[i], new DenseTensor<bool>(b, dims)),
-                byte[] u => NamedOnnxValue.CreateFromTensor(names[i], new DenseTensor<byte>(u, dims)),
-                _ => throw new ArgumentException($"Input {names[i]}: unsupported array type {values[i].GetType().Name}."),
-            };
-            inputs.Add(v);
-        }
-        using var results = outputNames is null ? s.Run(inputs) : s.Run(inputs, outputNames);
-        var outNames = new List<string>();
-        var outValues = new List<Array>();
-        var outShapes = new List<long[]>();
-        foreach (var r in results)
-        {
-            outNames.Add(r.Name);
-            switch (r.ElementType)
-            {
-                case TensorElementType.Float:
-                    { var t = r.AsTensor<float>(); outValues.Add(t.ToArray()); outShapes.Add(t.Dimensions.ToArray().Select(d => (long)d).ToArray()); break; }
-                case TensorElementType.Float16:
-                    { var t = r.AsTensor<Float16>(); outValues.Add(t.ToArray().Select(h => (float)h).ToArray()); outShapes.Add(t.Dimensions.ToArray().Select(d => (long)d).ToArray()); break; }
-                case TensorElementType.Int64:
-                    { var t = r.AsTensor<long>(); outValues.Add(t.ToArray()); outShapes.Add(t.Dimensions.ToArray().Select(d => (long)d).ToArray()); break; }
-                case TensorElementType.Int32:
-                    { var t = r.AsTensor<int>(); outValues.Add(t.ToArray()); outShapes.Add(t.Dimensions.ToArray().Select(d => (long)d).ToArray()); break; }
-                case TensorElementType.Bool:
-                    { var t = r.AsTensor<bool>(); outValues.Add(t.ToArray()); outShapes.Add(t.Dimensions.ToArray().Select(d => (long)d).ToArray()); break; }
-                case TensorElementType.UInt8:
-                    { var t = r.AsTensor<byte>(); outValues.Add(t.ToArray()); outShapes.Add(t.Dimensions.ToArray().Select(d => (long)d).ToArray()); break; }
-                default:
-                    throw new NotSupportedException($"Output {r.Name}: element type {r.ElementType} is not supported.");
+                bool half = s.InputMetadata.TryGetValue(names[i], out var m) && m.ElementDataType == TensorElementType.Float16;
+                inputs.Add(values[i] switch
+                {
+                    float[] f when half => HalfValue(f, shapes[i]),
+                    float[] f => OrtValue.CreateTensorValueFromMemory(f, shapes[i]),
+                    long[] l => OrtValue.CreateTensorValueFromMemory(l, shapes[i]),
+                    int[] n => OrtValue.CreateTensorValueFromMemory(n, shapes[i]),
+                    bool[] bo => OrtValue.CreateTensorValueFromMemory(bo, shapes[i]),
+                    byte[] u => OrtValue.CreateTensorValueFromMemory(u, shapes[i]),
+                    _ => throw new ArgumentException($"Input {names[i]}: unsupported array type {values[i].GetType().Name}."),
+                });
             }
+            var wanted = outputNames ?? s.OutputNames.ToArray();
+            using var results = s.Run(Options, names, inputs, wanted);
+            var outValues = new Array[wanted.Length];
+            var outShapes = new long[wanted.Length][];
+            int k = 0;
+            foreach (var r in results)
+            {
+                var info = r.GetTensorTypeAndShape();
+                outShapes[k] = info.Shape;
+                outValues[k] = info.ElementDataType switch
+                {
+                    TensorElementType.Float => r.GetTensorDataAsSpan<float>().ToArray(),
+                    TensorElementType.Float16 => HalfToFloat(r.GetTensorDataAsSpan<Float16>()),
+                    TensorElementType.Int64 => r.GetTensorDataAsSpan<long>().ToArray(),
+                    TensorElementType.Int32 => r.GetTensorDataAsSpan<int>().ToArray(),
+                    TensorElementType.Bool => r.GetTensorDataAsSpan<bool>().ToArray(),
+                    TensorElementType.UInt8 => r.GetTensorDataAsSpan<byte>().ToArray(),
+                    _ => throw new NotSupportedException($"Output {wanted[k]}: element type {info.ElementDataType} is not supported."),
+                };
+                k++;
+            }
+            return (wanted, outValues, outShapes);
         }
-        return (outNames.ToArray(), outValues.ToArray(), outShapes.ToArray());
+        finally
+        {
+            foreach (var v in inputs) v.Dispose();
+        }
+    }
+
+    static readonly RunOptions Options = new();
+
+    static OrtValue HalfValue(float[] f, long[] shape)
+    {
+        var v = OrtValue.CreateAllocatedTensorValue(OrtAllocator.DefaultInstance, TensorElementType.Float16, shape);
+        var dst = MemoryMarshal.Cast<Float16, Half>(v.GetTensorMutableDataAsSpan<Float16>());
+        System.Numerics.Tensors.TensorPrimitives.ConvertToHalf(f, dst);
+        return v;
+    }
+
+    static float[] HalfToFloat(ReadOnlySpan<Float16> h)
+    {
+        var f = new float[h.Length];
+        System.Numerics.Tensors.TensorPrimitives.ConvertToSingle(MemoryMarshal.Cast<Float16, Half>(h), f);
+        return f;
     }
 
     public static void Close(object session) => ((InferenceSession)session).Dispose();

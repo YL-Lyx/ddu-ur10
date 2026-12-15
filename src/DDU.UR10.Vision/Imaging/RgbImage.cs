@@ -28,9 +28,11 @@ public sealed class RgbImage
     public static RgbImage FromJpeg(byte[] jpeg)
     {
         using var stream = new MemoryStream(jpeg, writable: false);
-        using var image = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: true);
-        using var bmp = new Bitmap(image);
-        return FromBitmap(bmp);
+        // Decoded once, straight into the bitmap that is read (no validation pass, no second copy).
+        using var image = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false);
+        if (image is Bitmap bmp) return FromBitmap(bmp);
+        using var copy = new Bitmap(image);
+        return FromBitmap(copy);
     }
 
     public static RgbImage FromFile(string path) => FromJpeg(File.ReadAllBytes(path));
@@ -158,12 +160,15 @@ public sealed class RgbImage
     {
         int n = Width * Height;
         var t = new float[3 * n];
-        for (int i = 0; i < n; i++)
-            for (int c = 0; c < 3; c++)
-            {
-                int src = bgr ? 2 - c : c;
-                t[c * n + i] = (Rgb[i * 3 + src] * scale - mean[c]) / std[c];
-            }
+        var rgb = Rgb;
+        // (v * scale - mean) / std = v * a + b, one channel plane per task
+        Parallel.For(0, 3, c =>
+        {
+            int src = bgr ? 2 - c : c;
+            float a = scale / std[c], b = -mean[c] / std[c];
+            var plane = t.AsSpan(c * n, n);
+            for (int i = 0; i < n; i++) plane[i] = rgb[i * 3 + src] * a + b;
+        });
         return t;
     }
 

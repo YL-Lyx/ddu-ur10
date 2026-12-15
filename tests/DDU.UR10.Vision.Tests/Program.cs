@@ -32,6 +32,38 @@ if (args.Length >= 2 && args[0] == "import")
         Console.WriteLine($"{m.Id}: {DDU.UR10.Vision.Models.ModelStore.StateOf(m)}");
     return 0;
 }
+if (args.Length > 0 && args[0] == "foreign")
+{
+    // As in Rhino with LunchBox installed: another plugin's ONNX Runtime (1.19, CPU only) is loaded first.
+    string lb = args[1];
+    var foreign = System.Reflection.Assembly.LoadFrom(System.IO.Path.Combine(lb, "Microsoft.ML.OnnxRuntime.dll"));
+    System.Runtime.InteropServices.NativeLibrary.Load(System.IO.Path.Combine(lb, "onnxruntime.dll"));
+    Console.WriteLine($"loaded first: {foreign.GetName().Version} from {lb}");
+    Console.WriteLine(DDU.UR10.Vision.Inference.OnnxHost.Status);
+    var m = DDU.UR10.Vision.Models.ModelCatalog.Find("rtmpose-body-m")!;
+    using var sess = DDU.UR10.Vision.Inference.OnnxHost.Open(DDU.UR10.Vision.Models.ModelStore.PathOf(m, "end2end.onnx"), true);
+    Console.WriteLine($"opened on {sess.Provider}");
+    return sess.OnGpu ? 0 : 1;
+}
+if (args.Length > 0 && args[0] == "steps") return DDU.UR10.Vision.Tests.LiveBench.Steps();
+if (args.Length > 0 && args[0] == "livebench") return DDU.UR10.Vision.Tests.LiveBench.Run(args[1..]);
+if (args.Length > 0 && args[0] == "opentime")
+{
+    // dotnet run -- opentime [model ids]: how long each installed model file takes to open, one at a time
+    var ids = args.Length > 1 ? args[1..] : DDU.UR10.Vision.Models.ModelCatalog.All.Select(m => m.Id).ToArray();
+    foreach (var id in ids)
+    {
+        var m = DDU.UR10.Vision.Models.ModelCatalog.Find(id);
+        if (m is null || DDU.UR10.Vision.Models.ModelStore.StateOf(m) != DDU.UR10.Vision.Models.ModelState.Installed) continue;
+        foreach (var f in m.Files.Where(f => f.Name.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase)))
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            using var s = DDU.UR10.Vision.Inference.OnnxHost.Open(DDU.UR10.Vision.Models.ModelStore.PathOf(m, f.Name), m.Device != "cpu");
+            Console.WriteLine($"{id}/{f.Name}: {sw.Elapsed.TotalSeconds:0.00} s on {s.Provider}");
+        }
+    }
+    return 0;
+}
 if (args.Length > 0 && args[0] == "robot") return RobotCameraCheck.Run(args[1..]);
 if (args.Length >= 4 && args[0] == "qr")
 {

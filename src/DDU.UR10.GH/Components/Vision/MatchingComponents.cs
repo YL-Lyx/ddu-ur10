@@ -77,6 +77,7 @@ public sealed class MatchFeaturesComponent : ModelComponent
         t.M10 = s; t.M11 = c; t.M13 = r.sim.Ty;
         da.SetData(2, t);
         da.SetData(3, r.preview);
+        Face(r.preview);
         da.SetData(4, string.Create(CultureInfo.InvariantCulture,
             $"{r.pi.Count} matches, {r.Item4} agree; shift {r.sim.Tx:0.0}, {r.sim.Ty:0.0} px, turn {r.sim.Angle * 180 / Math.PI:0.0} deg, scale {r.sim.Scale:0.000} ({r.Item6})"));
     }

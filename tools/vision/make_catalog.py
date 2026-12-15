@@ -30,9 +30,10 @@ MODELS = [
          licence="Apache-2.0", licenceUrl=APACHE,
          origin="RF-DETR by Roboflow (COCO weights), exported to ONNX by this project with rfdetr 1.13.2", stage="V2",
          files=["rfdetr-seg-small.onnx", "classes.json", "LICENSE"]),
-    dict(id="owlv2-base", version="1", title="OWLv2 base", usedBy=["Detect Objects (with a prompt)"],
+    dict(id="owlv2-base", version="2", title="OWLv2 base", usedBy=["Detect Objects (with a prompt)"],
          licence="Apache-2.0", licenceUrl=APACHE,
-         origin="google/owlv2-base-patch16, ONNX fp16 by Xenova (Hugging Face)", stage="V2",
+         origin="google/owlv2-base-patch16, ONNX fp16 by Xenova (Hugging Face); patch grid follows the picture "
+                "(tools/vision/owl_grid.py)", stage="V2",
          files=["model_fp16.onnx", "vocab.json", "merges.txt", "LICENSE"]),
     dict(id="sam21-small", version="1", title="SAM 2.1 small", usedBy=["Segment Objects"],
          licence="Apache-2.0", licenceUrl=APACHE,

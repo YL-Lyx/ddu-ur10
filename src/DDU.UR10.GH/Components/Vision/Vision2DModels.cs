@@ -127,6 +127,7 @@ public sealed class DetectObjectsComponent : ModelComponent
         if (classes.Count > 0) list = list.Where(d => classes.Any(c => string.Equals(c.Trim(), d.Class, StringComparison.OrdinalIgnoreCase))).ToList();
         da.SetDataList(0, list.Select(d => new GH_Detection2D(d)));
         da.SetData(1, result.Item3);
+        Face(result.Item3);
         var counts = list.GroupBy(d => d.Class).Select(g => $"{g.Count()} {g.Key}");
         da.SetData(2, list.Count == 0 ? $"nothing above {threshold:0.00} ({result.where})" : $"{string.Join(", ", counts)} ({result.where})");
     }
@@ -205,6 +206,7 @@ public sealed class SegmentObjectsComponent : ModelComponent
         if (r.output is null) return;
         da.SetDataList(0, r.output.Select(d => new GH_Detection2D(d)));
         da.SetData(1, r.Item3);
+        Face(r.Item3);
         da.SetData(2, $"{r.output.Count} masks" + (r.lost > 0 ? $", {r.lost} prompts gave no mask" : "") + $" (SAM 2.1 on the {r.Item4})");
     }
 }
@@ -291,6 +293,7 @@ public sealed class EstimateHumanPoseComponent : ModelComponent
         da.SetDataList(0, r.output.Select(d => new GH_Detection2D(d)));
         da.SetDataList(1, r.gestures);
         da.SetData(2, r.Item3);
+        Face(r.Item3);
         int n = r.output.Count(d => d.Class == "person");
         da.SetData(3, $"{n} people" + (hands ? ", " + string.Join(", ", r.gestures) : ""));
     }

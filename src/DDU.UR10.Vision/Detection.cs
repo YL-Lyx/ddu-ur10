@@ -91,38 +91,60 @@ public sealed class Mask2D
     /// <summary>A full-image mask from a probability or logit map at another size: pixel (x, y) of the image samples the
     /// map bilinearly; kept where the value exceeds <paramref name="threshold"/>. The window is cut to the object.</summary>
     public static Mask2D? FromMap(float[] map, int mapWidth, int mapHeight, int imageWidth, int imageHeight, float threshold,
-        (double X0, double Y0, double X1, double Y1)? mapWindow = null)
+        (double X0, double Y0, double X1, double Y1)? mapWindow = null, (double X0, double Y0, double X1, double Y1)? only = null)
     {
         // mapWindow: the part of the image the map covers, in image pixels (default the whole image).
+        // only: the part of the image to look at (default all the map covers); a detection's box with a margin, so a
+        // mask over the whole picture is not scaled up pixel by pixel for every detection.
         var (wx0, wy0, wx1, wy1) = mapWindow ?? (0, 0, imageWidth, imageHeight);
         int ix0 = Math.Max(0, (int)Math.Floor(wx0)), iy0 = Math.Max(0, (int)Math.Floor(wy0));
         int ix1 = Math.Min(imageWidth, (int)Math.Ceiling(wx1)), iy1 = Math.Min(imageHeight, (int)Math.Ceiling(wy1));
+        if (only is var (ox0, oy0, ox1, oy1))
+        {
+            ix0 = Math.Max(ix0, (int)Math.Floor(ox0)); iy0 = Math.Max(iy0, (int)Math.Floor(oy0));
+            ix1 = Math.Min(ix1, (int)Math.Ceiling(ox1)); iy1 = Math.Min(iy1, (int)Math.Ceiling(oy1));
+        }
         if (ix1 <= ix0 || iy1 <= iy0) return null;
         int w = ix1 - ix0, h = iy1 - iy0;
         var data = new byte[w * h];
         double sx = mapWidth / (wx1 - wx0), sy = mapHeight / (wy1 - wy0);
+        // bilinear weights per column, computed once
+        var cx0 = new int[w];
+        var cx1 = new int[w];
+        var cfx = new float[w];
+        for (int x = 0; x < w; x++)
+        {
+            double mx = (x + ix0 + 0.5 - wx0) * sx - 0.5;
+            int x0 = Math.Clamp((int)Math.Floor(mx), 0, mapWidth - 1);
+            cx0[x] = x0;
+            cx1[x] = Math.Min(x0 + 1, mapWidth - 1);
+            cfx[x] = (float)Math.Clamp(mx - x0, 0, 1);
+        }
         int minX = int.MaxValue, minY = int.MaxValue, maxX = -1, maxY = -1;
         for (int y = 0; y < h; y++)
         {
             double my = (y + iy0 + 0.5 - wy0) * sy - 0.5;
             int y0 = Math.Clamp((int)Math.Floor(my), 0, mapHeight - 1), y1 = Math.Min(y0 + 1, mapHeight - 1);
-            double fy = Math.Clamp(my - y0, 0, 1);
+            float fy = (float)Math.Clamp(my - y0, 0, 1);
+            int r0 = y0 * mapWidth, r1 = y1 * mapWidth, row = y * w;
+            int first = -1, last = -1;
             for (int x = 0; x < w; x++)
             {
-                double mx = (x + ix0 + 0.5 - wx0) * sx - 0.5;
-                int x0 = Math.Clamp((int)Math.Floor(mx), 0, mapWidth - 1), x1 = Math.Min(x0 + 1, mapWidth - 1);
-                double fx = Math.Clamp(mx - x0, 0, 1);
-                double v = (map[y0 * mapWidth + x0] * (1 - fx) + map[y0 * mapWidth + x1] * fx) * (1 - fy)
-                         + (map[y1 * mapWidth + x0] * (1 - fx) + map[y1 * mapWidth + x1] * fx) * fy;
-                if (v > threshold)
+                float fx = cfx[x];
+                float top = map[r0 + cx0[x]] + (map[r0 + cx1[x]] - map[r0 + cx0[x]]) * fx;
+                float bottom = map[r1 + cx0[x]] + (map[r1 + cx1[x]] - map[r1 + cx0[x]]) * fx;
+                if (top + (bottom - top) * fy > threshold)
                 {
-                    data[y * w + x] = 1;
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
+                    data[row + x] = 1;
+                    if (first < 0) first = x;
+                    last = x;
                 }
             }
+            if (first < 0) continue;
+            if (first < minX) minX = first;
+            if (last > maxX) maxX = last;
+            if (y < minY) minY = y;
+            maxY = y;
         }
         if (maxX < 0) return null;
         int cw = maxX - minX + 1, ch = maxY - minY + 1;
@@ -134,37 +156,35 @@ public sealed class Mask2D
     /// <summary>Keeps only the largest 4-connected region.</summary>
     public Mask2D LargestRegion()
     {
-        var label = new int[Data.Length];
+        // Flood fill with an array stack: every pixel is labelled before it is pushed, so it is pushed at most once.
+        int w = Width, n = Data.Length;
+        var data = Data;
+        var label = new int[n];
+        var stack = new int[n];
         int best = 0, bestSize = 0, next = 0;
-        var stack = new Stack<int>();
-        for (int i = 0; i < Data.Length; i++)
+        for (int i = 0; i < n; i++)
         {
-            if (Data[i] == 0 || label[i] != 0) continue;
+            if (data[i] == 0 || label[i] != 0) continue;
             next++;
-            int size = 0;
-            stack.Push(i);
+            int size = 0, top = 0;
             label[i] = next;
-            while (stack.Count > 0)
+            stack[top++] = i;
+            while (top > 0)
             {
-                int k = stack.Pop();
+                int k = stack[--top];
                 size++;
-                int x = k % Width, y = k / Width;
-                void Try(int nx, int ny)
-                {
-                    if (nx < 0 || ny < 0 || nx >= Width || ny >= Height) return;
-                    int j = ny * Width + nx;
-                    if (Data[j] == 0 || label[j] != 0) return;
-                    label[j] = next;
-                    stack.Push(j);
-                }
-                Try(x - 1, y); Try(x + 1, y); Try(x, y - 1); Try(x, y + 1);
+                int x = k % w;
+                if (x > 0 && data[k - 1] != 0 && label[k - 1] == 0) { label[k - 1] = next; stack[top++] = k - 1; }
+                if (x < w - 1 && data[k + 1] != 0 && label[k + 1] == 0) { label[k + 1] = next; stack[top++] = k + 1; }
+                if (k >= w && data[k - w] != 0 && label[k - w] == 0) { label[k - w] = next; stack[top++] = k - w; }
+                if (k + w < n && data[k + w] != 0 && label[k + w] == 0) { label[k + w] = next; stack[top++] = k + w; }
             }
             if (size > bestSize) { bestSize = size; best = next; }
         }
         if (next <= 1) return this;
-        var data = new byte[Data.Length];
-        for (int i = 0; i < data.Length; i++) data[i] = (byte)(label[i] == best ? 1 : 0);
-        return new Mask2D(X0, Y0, Width, Height, data);
+        var o = new byte[n];
+        for (int i = 0; i < n; i++) o[i] = (byte)(label[i] == best ? 1 : 0);
+        return new Mask2D(X0, Y0, Width, Height, o);
     }
 
     /// <summary>The outer boundary as a closed polygon of pixel corners (Moore tracing on the largest region),

@@ -11,13 +11,19 @@ public sealed class ModelUnavailableException(string message, ModelInfo? model =
 
 /// <summary>
 /// Open models, shared by all components: a model is loaded when a component first needs it and closed when no
-/// component uses it any more (COMPONENTS.md section 3.5).
+/// component uses it any more (COMPONENTS.md section 3.5). Each file is opened exactly once: components that need it
+/// while it opens wait for that one open. Opens run one at a time, because opening a model on the GPU compiles it, and
+/// several compiles at once each take many times longer. <see cref="Prepare"/> starts opening a model before the first
+/// picture arrives.
 /// </summary>
 public static class ModelRuntime
 {
     static readonly object Gate = new();
     static readonly Dictionary<string, ModelSession> Sessions = new();
+    static readonly Dictionary<string, Task<ModelSession>> Opening = new();
     static readonly Dictionary<string, HashSet<object>> Owners = new();
+    static readonly Dictionary<string, TimeSpan> OpenTimes = new();
+    static readonly SemaphoreSlim OpenQueue = new(1, 1);
 
     /// <summary>Use the GPU (DirectML) when possible. Off = CPU only (slower, no GPU memory).</summary>
     public static bool PreferGpu { get; set; } = true;
@@ -33,9 +39,45 @@ public static class ModelRuntime
         throw new ModelUnavailableException($"Needs {m.Title} ({ModelCatalog.FormatSize(m.Size)}): it {verb}. Click Get model.", m);
     }
 
-    /// <summary>The open session for one file of a model, opening it on first use; <paramref name="owner"/> is the
-    /// component that uses it.</summary>
+    /// <summary>The open session for one file of a model, opening it on first use (or waiting for the open already
+    /// under way); <paramref name="owner"/> is the component that uses it.</summary>
     public static ModelSession Get(object owner, string modelId, string fileName)
+    {
+        var task = Start(owner, modelId, fileName);
+        try { return task.GetAwaiter().GetResult(); }
+        catch (Exception e) when (IsOutOfMemory(e) && e is not ModelUnavailableException)
+        {
+            var m = ModelCatalog.Find(modelId);
+            throw new ModelUnavailableException($"Not enough GPU memory for {m?.Title ?? modelId}. Close other models or programs, or switch this component to CPU.");
+        }
+    }
+
+    /// <summary>Starts opening every ONNX file of the models in the background (no wait), so the first picture does not
+    /// pay for the open. Missing models are skipped; <see cref="Require"/> reports them.</summary>
+    public static void Prepare(object owner, IEnumerable<string> modelIds)
+    {
+        foreach (var id in modelIds)
+        {
+            var m = ModelCatalog.Find(id);
+            if (m is null || !OnnxHost.Available || ModelStore.StateOf(m) != ModelState.Installed) continue;
+            foreach (var f in m.Files.Where(f => f.Name.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase)))
+                Start(owner, id, f.Name);
+        }
+    }
+
+    /// <summary>True while any file of the model is still being opened.</summary>
+    public static bool IsOpening(string modelId)
+    {
+        lock (Gate) return Opening.Keys.Any(k => k.StartsWith(modelId + "/", StringComparison.Ordinal));
+    }
+
+    /// <summary>How long opening each file took (key "model/file"), for status texts and tests.</summary>
+    public static IReadOnlyDictionary<string, TimeSpan> OpenTime()
+    {
+        lock (Gate) return new Dictionary<string, TimeSpan>(OpenTimes);
+    }
+
+    static Task<ModelSession> Start(object owner, string modelId, string fileName)
     {
         var m = Require(modelId);
         string key = modelId + "/" + fileName;
@@ -43,22 +85,38 @@ public static class ModelRuntime
         {
             if (!Owners.TryGetValue(key, out var set)) Owners[key] = set = new HashSet<object>(ReferenceEqualityComparer.Instance);
             set.Add(owner);
-            if (Sessions.TryGetValue(key, out var s)) return s;
-        }
-        ModelSession opened;
-        try
-        {
-            opened = OnnxHost.Open(ModelStore.PathOf(m, fileName), PreferGpu && m.Device != "cpu");
-        }
-        catch (Exception e) when (IsOutOfMemory(e))
-        {
-            throw new ModelUnavailableException($"Not enough GPU memory for {m.Title}. Close other models or programs, or switch this component to CPU.");
-        }
-        lock (Gate)
-        {
-            if (Sessions.TryGetValue(key, out var other)) { opened.Dispose(); return other; }
-            Sessions[key] = opened;
-            return opened;
+            if (Sessions.TryGetValue(key, out var s)) return Task.FromResult(s);
+            if (Opening.TryGetValue(key, out var running)) return running;
+            var task = Task.Run(async () =>
+            {
+                await OpenQueue.WaitAsync().ConfigureAwait(false);
+                var started = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    var opened = OnnxHost.Open(ModelStore.PathOf(m, fileName), PreferGpu && m.Device != "cpu");
+                    lock (Gate)
+                    {
+                        OpenTimes[key] = started.Elapsed;
+                        Opening.Remove(key);
+                        if (!Owners.TryGetValue(key, out var users) || users.Count == 0)
+                        {
+                            opened.Dispose();   // every component that wanted it was removed while it opened
+                            throw new OperationCanceledException();
+                        }
+                        Sessions[key] = opened;
+                    }
+                    VisionLog.Write($"Opened {key} in {started.Elapsed.TotalSeconds:0.0} s on {opened.Provider}");
+                    return opened;
+                }
+                catch
+                {
+                    lock (Gate) Opening.Remove(key);
+                    throw;
+                }
+                finally { OpenQueue.Release(); }
+            });
+            Opening[key] = task;
+            return task;
         }
     }
 

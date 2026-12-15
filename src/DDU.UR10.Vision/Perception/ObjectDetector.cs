@@ -67,8 +67,10 @@ public static class ObjectDetector
             {
                 int mh = (int)m.Shape[2], mw = (int)m.Shape[3];
                 var map = m.Floats.AsSpan(q * mh * mw, mh * mw).ToArray();
-                // the map covers the whole picture; stray specks away from the object are dropped
-                mask = Mask2D.FromMap(map, mw, mh, rgb.Width, rgb.Height, 0f)?.LargestRegion();
+                // the map covers the whole picture; only the box with a 15 % margin is looked at, and stray specks
+                // away from the object are dropped
+                double mx = (x1 - x0) * 0.15 + 2, my = (y1 - y0) * 0.15 + 2;
+                mask = Mask2D.FromMap(map, mw, mh, rgb.Width, rgb.Height, 0f, only: (x0 - mx, y0 - my, x1 + mx, y1 + my))?.LargestRegion();
             }
             found.Add(new Detection2D
             {

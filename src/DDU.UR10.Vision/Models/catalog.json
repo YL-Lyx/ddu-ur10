@@ -2,6 +2,60 @@
   "baseUrl": "https://github.com/YL-Lyx/ddu-ur10/releases/download/models-v1/",
   "models": [
     {
+      "id": "aliked-n16",
+      "version": "1",
+      "title": "ALIKED (n16)",
+      "usedBy": [
+        "Match Features",
+        "Calibrate Camera",
+        "Reconstruct Scene"
+      ],
+      "licence": "BSD-3-Clause",
+      "licenceUrl": "https://github.com/Shiaoming/ALIKED/blob/main/LICENSE",
+      "origin": "ALIKED by Zhao Xiaoming et al., exported to ONNX by this project",
+      "stage": "V1",
+      "device": "cpu",
+      "files": [
+        {
+          "name": "aliked-n16.onnx",
+          "size": 2810959,
+          "sha256": "47bf5a6acd7b3f79c78c614c3a54f161b90d2b4e6fa4b9ce525d8219978ed6db"
+        },
+        {
+          "name": "LICENSE",
+          "size": 1521,
+          "sha256": "c48ae933e262f77087a1956ae95f4675bfe20895b52fb328eed5b4e11d477bfb"
+        }
+      ]
+    },
+    {
+      "id": "lightglue-aliked",
+      "version": "1",
+      "title": "LightGlue for ALIKED",
+      "usedBy": [
+        "Match Features",
+        "Calibrate Camera",
+        "Reconstruct Scene"
+      ],
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "origin": "LightGlue by cvg (ETH Zurich), exported to ONNX by this project",
+      "stage": "V1",
+      "device": "cpu",
+      "files": [
+        {
+          "name": "lightglue-aliked.onnx",
+          "size": 45801979,
+          "sha256": "beea7560151e7db58c4b86aa7fb649b89275a99d645422a243e4cdb9ab440e02"
+        },
+        {
+          "name": "LICENSE",
+          "size": 11541,
+          "sha256": "610b46052c892f43bb448c63b0d6609a3dd24d5c16fe59624f7d047b32a942bb"
+        }
+      ]
+    },
+    {
       "id": "rfdetr-seg-small",
       "version": "1",
       "title": "RF-DETR Seg Small",
@@ -33,20 +87,20 @@
     },
     {
       "id": "owlv2-base",
-      "version": "1",
+      "version": "2",
       "title": "OWLv2 base",
       "usedBy": [
         "Detect Objects (with a prompt)"
       ],
       "licence": "Apache-2.0",
       "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0",
-      "origin": "google/owlv2-base-patch16, ONNX fp16 by Xenova (Hugging Face)",
+      "origin": "google/owlv2-base-patch16, ONNX fp16 by Xenova (Hugging Face); patch grid follows the picture (tools/vision/owl_grid.py)",
       "stage": "V2",
       "files": [
         {
           "name": "model_fp16.onnx",
-          "size": 307904711,
-          "sha256": "8b121655bc691107bb17b6a084ba31225aa2d26622571a5ea11fbb8deb8f9ce9"
+          "size": 307575399,
+          "sha256": "5b6760aa3ad4668bc314123a1749d59bcae20d0a91cdb5079793a19bddfa823c"
         },
         {
           "name": "vocab.json",
