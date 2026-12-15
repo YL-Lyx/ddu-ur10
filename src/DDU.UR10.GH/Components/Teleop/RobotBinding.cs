@@ -46,9 +46,9 @@ internal sealed record RobotBinding(RobotsBridge Api, object System, string Name
     internal static CellConfig Profile(string name, TeleopMode mode)
     {
         string? profile = ProfileName(name);
-        if (profile != null && File.Exists(Path.Combine(CellConfig.CellsFolder, profile + ".json")))
+        // Ginger ships with the plugin: on a new PC its profile is written on first use (CellConfig.Find).
+        if (profile != null && CellConfig.Find(profile) is { } c)
         {
-            var c = CellConfig.LoadByName(profile);
             if (c.Name != profile || c.RobotModel != "UR10 CB3")
                 throw new ArgumentException($"Wrong robot profile for {name}.");
             return c;

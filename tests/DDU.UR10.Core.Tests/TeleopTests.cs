@@ -184,6 +184,45 @@ public static class TeleopTests
         Assert.Throws<InvalidDataException>(() => CellConfig.FromJson(newer), "newer format refused");
     }
 
+    /// <summary>A new PC has no cells folder: the shipped Ginger profile is written on first use, an edited one is
+    /// kept, and a folder that cannot be written still gives Ginger's values.</summary>
+    [Test]
+    public static void GingerProfileNeedsNoSetupOnANewPc()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ddu-cells-" + Guid.NewGuid().ToString("N"));
+        string? before = Environment.GetEnvironmentVariable("DDU_UR10_CELLS");
+        try
+        {
+            string cells = Path.Combine(root, "cells");
+            Environment.SetEnvironmentVariable("DDU_UR10_CELLS", cells);
+            var g = CellConfig.Find("Ginger");
+            string file = Path.Combine(cells, "Ginger.json");
+            Assert.True(g is not null && File.Exists(file) && g.FilePath == file, "Ginger.json written on first use");
+            Assert.Equal(CellConfig.Ginger().ToJson(), g!.ToJson());
+            Assert.Equal("Ginger", CellConfig.LoadByName("Ginger").Name);
+
+            var edited = CellConfig.Load(file);
+            edited.Gripper.TurckIp = "10.0.0.7";
+            edited.Save();
+            Assert.Equal("10.0.0.7", CellConfig.Find("Ginger")!.Gripper.TurckIp);
+
+            Assert.True(CellConfig.Find("Fred") is null, "no shipped Fred profile");
+            Assert.Throws<FileNotFoundException>(() => CellConfig.LoadByName("Fred"), "Fred still needs its file");
+
+            string blocker = Path.Combine(root, "a-file");
+            File.WriteAllText(blocker, "");
+            Environment.SetEnvironmentVariable("DDU_UR10_CELLS", Path.Combine(blocker, "cells"));
+            var unsaved = CellConfig.Find("Ginger");
+            Assert.True(unsaved is not null && unsaved.FilePath is null, "folder not writable: Ginger's values, unsaved");
+            Assert.Equal(CellConfig.Ginger().ToJson(), unsaved!.ToJson());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DDU_UR10_CELLS", before);
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
     // ---------- the engine ----------
 
     sealed class FakePad : IPadSource

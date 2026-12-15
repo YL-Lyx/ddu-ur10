@@ -39,6 +39,48 @@ internal static partial class Smoke
         "Recorded targets go to Create Program. Show Program Simulation to preview them.\n\n" + AgentNotes;
 
     // Extract only passive mesh data from the tutorial. Never load its Remote, scripts or commands.
+    /// <summary>
+    /// A PC without %APPDATA%\DDU_UR10\cells (any student's PC) and a damaged profile, in scratch folders: Ginger's
+    /// profile is written on first use, and EGH Gripper's Tool always reaches UR Teleop, so a profile problem shows on
+    /// the gripper only instead of failing every component after it. The user's own cells folder is not touched.
+    /// </summary>
+    static void NewPcProfile(GH_Document doc, GH_Component gripper, GH_Component teleop)
+    {
+        string? before = Environment.GetEnvironmentVariable("DDU_UR10_CELLS");
+        string scratch = Path.Combine(Path.GetTempPath(), "ddu-smoke-cells-" + Guid.NewGuid().ToString("N"));
+        void Again()
+        {
+            gripper.ExpireSolution(false);
+            teleop.ExpireSolution(false);
+            Solve(doc);
+        }
+        try
+        {
+            string newPc = Path.Combine(scratch, "new-pc");
+            Environment.SetEnvironmentVariable("DDU_UR10_CELLS", newPc);
+            Again();
+            Check(gripper.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 0 && Out(gripper, 1).Count == 1
+                  && File.Exists(Path.Combine(newPc, "Ginger.json")),
+                $"new PC: Ginger profile written on first use, EGH Gripper sends its Tool ({Messages(gripper)})");
+            Check(teleop.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 0 && Out(teleop, 0).Count == 1,
+                $"new PC: UR Teleop gets the Tool, no error ({Messages(teleop)})");
+
+            string damaged = Path.Combine(scratch, "damaged");
+            Directory.CreateDirectory(damaged);
+            File.WriteAllText(Path.Combine(damaged, "Ginger.json"), "{ not a cell file");
+            Environment.SetEnvironmentVariable("DDU_UR10_CELLS", damaged);
+            Again();
+            Check(gripper.RuntimeMessages(GH_RuntimeMessageLevel.Error).Count == 1 && Out(gripper, 1).Count == 1,
+                "damaged profile: EGH Gripper reports it and still sends its Tool");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DDU_UR10_CELLS", before);
+            try { Directory.Delete(scratch, true); } catch (IOException) { }
+            Again();
+        }
+    }
+
     static void RobotsExample(string source, string destination, string? recording = null)
     {
         if (Path.GetFullPath(source).Equals(Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
@@ -221,6 +263,7 @@ internal static partial class Smoke
         string agentStatus = Out(agent, 0) is [GH_String ast] ? ast.Value : "";
         Check(agent.Message == "Read" && agent.RuntimeMessageLevel == GH_RuntimeMessageLevel.Blank && agentStatus.Contains("found in this document"),
             $"Agent Connector: Read, finds UR Teleop without a wire, no warning or error ({agent.Message}, {agent.RuntimeMessageLevel})");
+        NewPcProfile(doc, gr, tele);
         if (failures != 0) return;
         doc.RemoveObject(kin, false);
 

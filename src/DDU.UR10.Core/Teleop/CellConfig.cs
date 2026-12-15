@@ -224,17 +224,39 @@ public sealed class CellConfig
         Gripper = new GripperSettings { Type = "none" },
     };
 
+    /// <summary>The cell shipped with the plugin under this name (only Ginger), or null.</summary>
+    public static CellConfig? Shipped(string name) =>
+        string.Equals(name, "Ginger", StringComparison.OrdinalIgnoreCase) ? Ginger() : null;
+
     /// <summary>Writes the shipped example cells into the cells folder if they are not there yet. Never overwrites.</summary>
-    public static void EnsureExamples()
+    public static void EnsureExamples() => EnsureExample("Ginger");
+
+    /// <summary>Writes the shipped cell <paramref name="name"/> into the cells folder if it is not there yet. Never
+    /// overwrites; a folder that cannot be written is left as it is.</summary>
+    static void EnsureExample(string name)
     {
+        if (Shipped(name) is not { } cell) return;
         try
         {
+            string path = Path.Combine(CellsFolder, cell.Name + ".json");
+            if (File.Exists(path)) return;
             Directory.CreateDirectory(CellsFolder);
-            string ginger = Path.Combine(CellsFolder, "Ginger.json");
-            if (!File.Exists(ginger)) Ginger().Save(ginger);
+            cell.Save(path);
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>
+    /// The cell <paramref name="name"/> from the cells folder. A shipped cell (Ginger) that is not there yet is written
+    /// there first, so a new PC needs no setup; if the folder cannot be written, the shipped values are used unsaved
+    /// (<see cref="FilePath"/> null). Null when there is neither a file nor a shipped cell of that name.
+    /// </summary>
+    public static CellConfig? Find(string name)
+    {
+        string path = Path.Combine(CellsFolder, name + ".json");
+        if (!File.Exists(path)) EnsureExample(name);
+        return File.Exists(path) ? Load(path) : Shipped(name);
     }
 
     /// <summary>Names of the cell files in the cells folder.</summary>
@@ -249,13 +271,16 @@ public sealed class CellConfig
         catch (IOException) { return []; }
     }
 
-    /// <summary>Loads a cell by name from the cells folder, or by full path.</summary>
+    /// <summary>Loads a cell by name from the cells folder (a shipped cell is created there first, see
+    /// <see cref="Find"/>), or by full path.</summary>
     public static CellConfig LoadByName(string nameOrPath)
     {
-        string path = nameOrPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && Path.IsPathRooted(nameOrPath)
-            ? nameOrPath
-            : Path.Combine(CellsFolder, nameOrPath + ".json");
-        if (!File.Exists(path)) throw new FileNotFoundException($"No cell file '{path}'.");
-        return Load(path);
+        if (nameOrPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && Path.IsPathRooted(nameOrPath))
+        {
+            if (!File.Exists(nameOrPath)) throw new FileNotFoundException($"No cell file '{nameOrPath}'.");
+            return Load(nameOrPath);
+        }
+        return Find(nameOrPath)
+            ?? throw new FileNotFoundException($"No cell file '{Path.Combine(CellsFolder, nameOrPath + ".json")}'.");
     }
 }

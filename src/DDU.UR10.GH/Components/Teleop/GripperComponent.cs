@@ -107,6 +107,7 @@ public class GripperComponent : GH_Component
         lastSolveTicks = Stopwatch.GetTimestamp();
         CellConfig? cell;
         string? robotName = null;
+        bool toolsChecked = false;
         if (!TeleopInputs.Mode(modeText, out var mode))
         {
             Stop();
@@ -120,7 +121,6 @@ public class GripperComponent : GH_Component
                 var api = RobotBinding.RequireApi();
                 robotName = api.RobotInfo(cellIn);
                 station = robotName;
-                cell = RobotBinding.Profile(robotName, mode);
                 da.GetData(1, ref openTool);
                 da.GetData(2, ref closeTool);
                 if (openTool != null) api.ToolInfo(openTool);
@@ -128,6 +128,8 @@ public class GripperComponent : GH_Component
                 if (openTool != null && closeTool != null &&
                     !api.ToolInfo(openTool).Tcp.EpsilonEquals(api.ToolInfo(closeTool).Tcp, 0.001))
                     throw new ArgumentException("Open Tool and Close Tool must have the same TCP plane.");
+                toolsChecked = true;
+                cell = RobotBinding.Profile(robotName, mode);
                 if (mode == TeleopMode.Real && cell.Gripper.Type != "EGH")
                     throw new ArgumentException("This robot profile does not specify an EGH.");
             }
@@ -146,6 +148,13 @@ public class GripperComponent : GH_Component
             Stop();
             Message = "Off";
             AddRuntimeMessage(GH_RuntimeMessageLevel.Error, ex.Message);
+            // A profile problem does not change the Robots tool: it still goes out, so only this component reports
+            // the problem and the components after it (UR Teleop, Record Targets, the program) keep working.
+            if (toolsChecked && (openTool ?? closeTool) is { } shown)
+            {
+                try { da.SetData(1, RobotBinding.RequireApi().EghTool(shown, openTool == null ? 0 : EghPlan.OpenWidthMm) ?? shown); }
+                catch (Exception) { }
+            }
             return;
         }
         bool real = mode == TeleopMode.Real;

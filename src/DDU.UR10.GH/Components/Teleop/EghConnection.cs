@@ -84,6 +84,7 @@ internal static class EghConnection
             form.AcceptButton = save;
             form.CancelButton = cancel;
             if (form.ShowDialog() != DialogResult.OK) return;
+            if (profile.FilePath is null) profile.Save();   // shipped values used unsaved: write the profile first
             Save(profile.FilePath!, ip.Text.Trim(), (int)port.Value);
             if (component.OnPingDocument() is { } doc)
                 foreach (var c in doc.Objects.OfType<GH_Component>().Where(c => c is EghAction or RecordTargets or RobotsGripper).ToArray())
