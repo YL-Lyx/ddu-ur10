@@ -86,11 +86,14 @@ Check 'manifest-min-rhino' ($manifest -match [regex]::Escape("Rhino $($rec.minim
 # ---------------------------------------------------------------- assemblies
 function Read-Metadata([byte[]]$bytes) {
     $pe = [Reflection.PortableExecutable.PEReader]::new([Collections.Immutable.ImmutableArray]::Create[byte]($bytes))
+    if (-not $pe.HasMetadata) {   # native apphost (DDU.UR10.AgentRelay.exe)
+        return [pscustomobject]@{ Name = $null; Version = $null; References = @(); Resources = @(); Machine = $pe.PEHeaders.CoffHeader.Machine; Native = $true }
+    }
     $md = [Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
     $refs = foreach ($h in $md.AssemblyReferences) { $r = $md.GetAssemblyReference($h); "$($md.GetString($r.Name)) $($r.Version)" }
     $res = foreach ($h in $md.ManifestResources) { $md.GetString($md.GetManifestResource($h).Name) }
     $def = $md.GetAssemblyDefinition()
-    [pscustomobject]@{ Name = $md.GetString($def.Name); Version = $def.Version; References = @($refs); Resources = @($res); Machine = $pe.PEHeaders.CoffHeader.Machine }
+    [pscustomobject]@{ Name = $md.GetString($def.Name); Version = $def.Version; References = @($refs); Resources = @($res); Machine = $pe.PEHeaders.CoffHeader.Machine; Native = $false }
 }
 $gha = Read-Metadata $entries['DDU_UR10.gha']
 Check 'gha-identity' ($gha.Name -eq 'DDU_UR10') "assembly $($gha.Name) $($gha.Version)"
@@ -104,7 +107,8 @@ $wantRes = @($spec.embeddedResources.'DDU.UR10.Vision.dll')
 Check 'vision-embedded-pages' (-not ($wantRes | Where-Object { $vision.Resources -notcontains $_ })) "resources [$($vision.Resources -join ', ')]"
 foreach ($n in $names | Where-Object { $_ -match '\.(dll|gha|exe)$' }) {
     $m = Read-Metadata $entries[$n]
-    Check "arch-$n" ($m.Machine -in @('I386', 'Amd64')) "$($m.Machine) (AnyCPU IL shows as I386; apphost must be Amd64)"
+    $okArch = if ($m.Native) { $m.Machine -eq 'Amd64' } else { $m.Machine -in @('I386', 'Amd64') }
+    Check "arch-$n" $okArch "$($m.Machine)$(if ($m.Native) { ' native apphost (x64 only: Windows on ARM runs it emulated)' } else { ' managed (AnyCPU shows as I386)' })"
 }
 Check 'assembly-versions' ($gha.Version.ToString(3) -eq ($rec.version -replace '-.*$', '')) "GHA $($gha.Version) vs package $($rec.version)"
 

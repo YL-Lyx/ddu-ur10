@@ -146,6 +146,16 @@ $tag = $Matches[1]
 # ---------------------------------------------------------------- record
 $files = [ordered]@{}
 foreach ($f in Get-ChildItem -LiteralPath $payload -File | Sort-Object Name) { $files[$f.Name] = [ordered]@{ bytes = $f.Length; sha256 = Sha256 $f.FullName } }
+# yak build rewrites manifest.yml inside the package (adds "platform: win", reflows text): record the packaged copy.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zipRead = [IO.Compression.ZipFile]::OpenRead($package)
+try {
+    $entry = $zipRead.GetEntry('manifest.yml')
+    $ms = [IO.MemoryStream]::new(); $s = $entry.Open(); $s.CopyTo($ms); $s.Dispose()
+    $packedManifest = $ms.ToArray()
+} finally { $zipRead.Dispose() }
+[IO.File]::WriteAllBytes((Join-Path $out 'manifest.packaged.yml'), $packedManifest)
+$files['manifest.yml'] = [ordered]@{ bytes = $packedManifest.Length; sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($packedManifest)).ToLowerInvariant(); staged = $files['manifest.yml'].sha256 }
 $record = [ordered]@{
     name             = $payloadSpec.name
     version          = $version
