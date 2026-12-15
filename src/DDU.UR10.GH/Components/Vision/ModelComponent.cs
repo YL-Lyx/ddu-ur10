@@ -353,8 +353,22 @@ internal sealed class ModelAttributes(ModelComponent owner) : GH_ComponentAttrib
 
     protected override void Layout()
     {
-        base.Layout();
-        var b = Bounds;
+        // As GH_ComponentAttributes.Layout, but widened to the picture before the parameters are placed: widening
+        // afterwards left the output grips inside the component, where no wire could start from them.
+        Pivot = GH_Convert.ToPoint(Pivot);
+        var box = LayoutComponentBox(Owner);
+        LayoutInputParams(Owner, box);
+        LayoutOutputParams(Owner, box);
+        var b = LayoutBounds(Owner, box);
+        if (b.Width < PictureWidth)
+        {
+            box = new RectangleF(box.X, box.Y, box.Width + PictureWidth - b.Width, box.Height);
+            LayoutInputParams(Owner, box);
+            LayoutOutputParams(Owner, box);
+            b = LayoutBounds(Owner, box);
+        }
+        m_innerBounds = box;
+        Bounds = b;
         float width = Math.Max(b.Width, PictureWidth);
         float bottom = b.Bottom;
         _button = RectangleF.Empty;
