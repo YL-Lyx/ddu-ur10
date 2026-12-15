@@ -2,7 +2,18 @@
 
 Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evidence\…` (private, not distributed).
 
-## Current state – 2026-12-15 (UTC ≈ 12:50)
+## Update – 2026-12-15 (UTC ≈ 13:45): release candidate `c8f6d2d`
+
+- Owner decisions: licence AGPL-3.0 (R05 closed); licence/asset questions closed (R04); publish the current version
+  once the owner is logged in to the Rhino Account.
+- `release` = `9a77247` (licence) + `356d48c` (R21 fix) + `e0eb8c8` (EGH audit, R20) → merge `c8f6d2d`.
+- Package `artifacts\release\0.1.0\rh8\c8f6d2d676-20261215T132817Z\out\ddu-ur10-0.1.0-rh8_31-win.yak`,
+  SHA-256 `a3677d7a702ede7b5f2706503468967ea5b9b4ebe631638304c0865c57017a3b` (releasable: licence files present).
+- Test-Package 30/30; smoke from the unpacked package 93/93 (Robots) and 94/94 (`--no-robots`); `--robots-example`
+  23/23; `--egh-example` 72/72; EGH session on `c8f6d2d`: EghPlan 8/8, definitions 7/7 + 11/11, smoke 93/93.
+- Publishing blocked on this PC by the Windows Firewall block rule "Rhino 8 Yak" (R13); Rhino 9 still blocked (R01, R02).
+
+## State – 2026-12-15 (UTC ≈ 12:50)
 
 **Public state:** nothing published. Rhino 8: private prototype built and validated locally. Rhino 9: blocked.
 **Installation outcome:** ASSISTED at best (Robots separate); not accepted by the owner yet. **Gate C: HOLD**
