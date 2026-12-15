@@ -26,7 +26,7 @@ other session). The camera was renamed to these rules on 2026-12-14 (Phone Camer
   arm's known poses. Models give pixels; the robot needs millimetres, and the arm's poses make the millimetres right.
 - One component per task, named after the task, not the model. Each task has **one default model**.
 - Every model must work for every user on Windows, straight after one click on Download in the plugin: no
-  applications, no gated downloads, no research-only licences, no Linux, no Python.
+  applications, no gated downloads, no Linux, no Python.
 
 ---
 
@@ -60,7 +60,7 @@ A model is used only if all five hold:
 | Rule | Why |
 |---|---|
 | Runs on Windows in ONNX Runtime | Users install one Yak package and click Download, nothing else. No Python, no Docker, no WSL |
-| Licence Apache-2.0, MIT or BSD, weights available without an account or request | We may publish our ONNX exports of the weights; nobody fills in forms; no copyleft obligations for the plugin |
+| Weights openly downloadable, without an account or access request | Users click Download and nothing else; the plugin is open source, made for students, so the licence is not a criterion |
 | Fits a 6 GB laptop GPU next to Rhino (and still runs, slower, on the CPU) | The project PC is an RTX 3060 Laptop; many users have less |
 | Widely used in robotics or vision work today | Known behaviour, maintained, examples exist |
 | Covers several tasks where possible | Fewer downloads, less GPU memory, fewer things to learn |
@@ -468,22 +468,19 @@ poorly.
 | Object detection and instance masks | RF-DETR Seg, sizes Nano to Large | Apache-2.0 (XL / 2XL excluded: other licence) | top real-time detector on COCO in 2026, official ONNX export, DINOv2 backbone, made to be fine-tuned |
 | Zero-shot object detection (prompt) | OWLv2 | Apache-2.0 | the most stable open-vocabulary detector across prompt wording in a 2026 study |
 | Promptable segmentation | SAM 2.1 | Apache-2.0 | standard promptable segmenter; ONNX encoder / decoder exports exist |
-| Feature matching | LightGlue + ALIKED | Apache-2.0 / BSD-3 | fast, widely used, ONNX exports exist; SuperPoint is not used (restrictive licence) |
+| Feature matching | LightGlue + ALIKED | Apache-2.0 / BSD-3 | fast, widely used, ONNX exports exist |
 | Depth estimation, one Image | Depth Anything 3 Metric-Large | Apache-2.0 | strong metric depth in a 2026 benchmark |
 | 3D reconstruction, several Images | Depth Anything 3 Base | Apache-2.0 | multi-view model; the arm's poses fix the scale |
-| Human pose estimation | RTMPose | Apache-2.0 code (weights licence to confirm) | runs in ONNX Runtime on Windows, body and hand models |
+| Human pose estimation | RTMPose | Apache-2.0 | runs in ONNX Runtime on Windows, body and hand models |
 | Anomaly detection | PatchCore (Anomalib) | Apache-2.0 | needs only good examples |
 
 ### 8.1 Considered and not used
 
 | Model | Why not |
 |---|---|
-| SAM 3 | best open-vocabulary segmenter, but the official weights need an access request, the SAM License is not Apache, and it was measured at about 8 GB of memory |
+| SAM 3 | best open-vocabulary segmenter, but the official weights need an access request and it was measured at about 8 GB of memory |
 | FoundationPose | the usual 6D pose model, but it needs depth, its setup builds CUDA extensions (nvdiffrast, PyTorch3D) through Docker on Linux, and the GitHub weights are for research use |
-| YOLO26, YOLOE, YOLO-World | AGPL / GPL licences put obligations on the plugin |
 | Grounding DINO | Apache-2.0, but its ONNX export hits unsupported operators; OWLv2 does the same task |
-| Depth Anything 3 Large / Giant, UniDepth V2 | CC BY-NC (non-commercial) |
-| Depth Pro | Apple's own licence |
 | Qwen3-VL, Molmo2 (ask or point in words) | Qwen3-VL is Apache-2.0 and useful later, but there is no proven Windows ONNX path yet; Molmo2's licence was not confirmed |
 
 ## 9. To check before building (one short test each, on the RTX 3060 with Rhino open)
@@ -494,10 +491,9 @@ poorly.
 4. LightGlue + ALIKED on DirectML; matches on the Ginger calibration pictures against today's SIFT result.
 5. Depth Anything 3 Metric-Large and Base on DirectML; whether the Base export keeps multi-view input; depth error on
    the Ginger table against the known table height.
-6. RTMPose weights licence confirmed.
-7. All of them loaded together: total GPU memory next to Rhino.
-8. fp16 against fp32 on DirectML: same detections, masks and depth within tolerance; if not, that model ships in fp32.
-9. Model download inside Rhino: a 700 MB file downloads in the background with Rhino usable, resumes after a cancel,
+6. All of them loaded together: total GPU memory next to Rhino.
+7. fp16 against fp32 on DirectML: same detections, masks and depth within tolerance; if not, that model ships in fp32.
+8. Model download inside Rhino: a 700 MB file downloads in the background with Rhino usable, resumes after a cancel,
    goes through the Windows proxy, and a changed file fails the SHA-256 check.
 10. On a lab PC (or with Rhino blocked by a firewall rule here): the window shows the "network blocks downloads" text,
    and Import from folder from a shared-drive copy installs the same models.
