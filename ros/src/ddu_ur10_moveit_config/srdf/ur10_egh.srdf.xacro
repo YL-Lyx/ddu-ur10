@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  MoveIt semantics for the UR10 + SCHUNK EGH: the stock UR part (group ur_manipulator: base_link -> tool0,
+  states home/up/test_configuration) plus the gripper group, its open/closed states, the end effector and
+  the collision pairs MoveIt may skip.
+-->
+<robot xmlns:xacro="http://wiki.ros.org/xacro" name="$(arg name)">
+  <xacro:arg name="name" default="ur"/>
+
+  <xacro:include filename="$(find ur_moveit_config)/srdf/ur_macro.srdf.xacro"/>
+  <xacro:ur_srdf/>
+
+  <group name="egh_gripper">
+    <link name="egh_base_link"/>
+    <link name="egh_finger_left_link"/>
+    <link name="egh_finger_right_link"/>
+    <joint name="egh_finger_left_joint"/>
+    <joint name="egh_finger_right_joint"/>
+  </group>
+
+  <!-- distance of each finger insert from the middle, metres (0.039 = 78 mm between the inserts) -->
+  <group_state name="open" group="egh_gripper">
+    <joint name="egh_finger_left_joint" value="0.039"/>
+  </group_state>
+  <group_state name="half" group="egh_gripper">
+    <joint name="egh_finger_left_joint" value="0.0195"/>
+  </group_state>
+  <group_state name="closed" group="egh_gripper">
+    <joint name="egh_finger_left_joint" value="0.0"/>
+  </group_state>
+
+  <end_effector name="egh" parent_link="tool0" group="egh_gripper" parent_group="ur_manipulator"/>
+
+  <!-- gripper parts touch each other by design; the housing sits on the last wrist link -->
+  <disable_collisions link1="egh_base_link" link2="egh_finger_left_link" reason="Adjacent"/>
+  <disable_collisions link1="egh_base_link" link2="egh_finger_right_link" reason="Adjacent"/>
+  <disable_collisions link1="egh_finger_left_link" link2="egh_finger_right_link" reason="Default"/>
+  <disable_collisions link1="egh_base_link" link2="wrist_3_link" reason="Adjacent"/>
+  <disable_collisions link1="egh_finger_left_link" link2="wrist_3_link" reason="Never"/>
+  <disable_collisions link1="egh_finger_right_link" link2="wrist_3_link" reason="Never"/>
+</robot>

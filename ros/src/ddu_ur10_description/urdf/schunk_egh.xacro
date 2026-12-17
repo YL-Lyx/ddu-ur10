@@ -1,0 +1,140 @@
+<?xml version="1.0"?>
+<!--
+  SCHUNK EGH 80-IOL-N-UREK Starter with the AUB EGH top jaws and finger inserts, as on DDU's UR10 "Ginger".
+
+  Public version for the DDU-UR10-ROS2 environment: the same links, joints, frames and collision boxes as the DDU cell
+  model, but every visual is a simple box (the collision box itself). The SCHUNK CAD meshes are not included; the
+  Grasshopper plugin shows the gripper model the user connects there.
+
+  Frame (m): z along the tool, z = 0 on the face on the robot flange (no adapter plate), jaws along x, base jaws drawn
+  FULLY OPEN, M8 finger screws at z = 0.1248.
+  Data sheet: stroke 40 mm per jaw, weight 0.95 kg, closing/opening time 0.8 s, max finger length 70 mm.
+
+    <prefix>finger_left_joint   distance of EACH insert from the middle, metres: 0 = inserts touch, 0.039 = fully open
+                                (78 mm between the inserts)
+    <prefix>finger_right_joint  mimics the left one (robot_state_publisher and MoveIt follow it)
+    <prefix>insert_<side>_link  middle of each insert face (the gripping points); <prefix>top_jaw_<side>_link at its M8 screw
+    <prefix>tcp                 middle of the inserts: 124.8 + 62.7 = 187.5 mm from the flange, axes as the flange
+                                (the pendant TCP on Ginger)
+
+  Not measured: rotation of the jaw axis about the flange z axis (taken as x).
+  Joint structure after codeberg.org/mfbehrens/schunk_egh80_description (one driven jaw, the other mimics it).
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="schunk_egh" params="prefix parent *origin use_mock_hardware:=true top_jaws:=true
+                                         opening:=0.039 tcp_z:=0.1875 tcp_yaw:=0.0
+                                         initial_opening:=0.039">
+    <xacro:property name="screw_z" value="0.1248"/>    <!-- M8 finger screw centre above the flange -->
+
+    <!-- A box used both as visual and as collision geometry. -->
+    <xacro:macro name="egh_box" params="xyz size material">
+      <visual>
+        <origin xyz="${xyz}"/>
+        <geometry><box size="${size}"/></geometry>
+        <material name="${material}"/>
+      </visual>
+      <collision>
+        <origin xyz="${xyz}"/>
+        <geometry><box size="${size}"/></geometry>
+      </collision>
+    </xacro:macro>
+
+    <material name="egh_housing_grey"><color rgba="0.86 0.86 0.88 1"/></material>
+    <material name="egh_jaw_black"><color rgba="0.12 0.12 0.13 1"/></material>
+    <material name="aub_silver"><color rgba="0.72 0.73 0.75 1"/></material>
+
+    <joint name="${prefix}mount_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${prefix}base_link"/>
+      <xacro:insert_block name="origin"/>
+    </joint>
+
+    <!-- Housing: lower block (z 0-60 mm), wider top (z 60-110 mm). -->
+    <link name="${prefix}base_link">
+      <xacro:egh_box xyz="0.0013 0 0.030" size="0.089 0.087 0.060" material="egh_housing_grey"/>
+      <xacro:egh_box xyz="0 0 0.0851" size="0.114 0.079 0.050" material="egh_housing_grey"/>
+      <inertial>
+        <origin xyz="0 0 0.050"/>
+        <mass value="0.85"/>
+        <inertia ixx="0.00137" ixy="0" ixz="0" iyy="0.00157" iyz="0" izz="0.00122"/>
+      </inertial>
+    </link>
+
+    <!-- One jaw (sign -1 left, +1 right). The link frame equals the gripper frame when fully open.
+         Base jaw: flat slide (z 108-116 mm) and upright block (x 40-50 mm).
+         Top jaw: lower and upper half of the tapered finger, inserts at x = 39 mm when open. -->
+    <xacro:macro name="egh_jaw" params="side sign">
+      <link name="${prefix}finger_${side}_link">
+        <xacro:egh_box xyz="${sign * 0.028} ${sign * 0.0025} 0.1121" size="0.039 0.015 0.0078" material="egh_jaw_black"/>
+        <xacro:egh_box xyz="${sign * 0.045} 0 0.1209" size="0.010 0.020 0.0238" material="egh_jaw_black"/>
+        <xacro:if value="${top_jaws}">
+          <xacro:egh_box xyz="${sign * (0.039 + 0.0145)} 0 ${screw_z + 0.0127}" size="0.029 0.034 0.040"
+                         material="aub_silver"/>
+          <xacro:egh_box xyz="${sign * (0.039 + 0.0103)} 0 ${screw_z + 0.0527}" size="0.0205 0.0264 0.040"
+                         material="aub_silver"/>
+        </xacro:if>
+        <inertial>
+          <origin xyz="${sign * 0.045} 0 0.140"/>
+          <mass value="0.10"/>
+          <inertia ixx="0.00003" ixy="0" ixz="0" iyy="0.00003" iyz="0" izz="0.00001"/>
+        </inertial>
+      </link>
+      <!-- opening q: the jaw sits (opening - q) closer to the middle than drawn -->
+      <joint name="${prefix}finger_${side}_joint" type="prismatic">
+        <parent link="${prefix}base_link"/>
+        <child link="${prefix}finger_${side}_link"/>
+        <origin xyz="${-sign * opening} 0 0"/>
+        <axis xyz="${sign} 0 0"/>
+        <limit lower="0" upper="${opening}" effort="50" velocity="0.05"/>
+        <xacro:if value="${sign > 0}">
+          <mimic joint="${prefix}finger_left_joint" multiplier="1" offset="0"/>
+        </xacro:if>
+      </joint>
+
+      <!-- Frames only: top_jaw_<side>_link on the gripping face at the M8 screw (+x towards the other jaw),
+           insert_<side>_link in the middle of the insert face (the gripping point), 62.7 mm higher. -->
+      <xacro:if value="${top_jaws}">
+        <joint name="${prefix}top_jaw_${side}_joint" type="fixed">
+          <parent link="${prefix}finger_${side}_link"/>
+          <child link="${prefix}top_jaw_${side}_link"/>
+          <origin xyz="${sign * 0.039} 0 ${screw_z}" rpy="0 0 ${pi if sign > 0 else 0}"/>
+        </joint>
+        <link name="${prefix}top_jaw_${side}_link"/>
+        <joint name="${prefix}insert_${side}_joint" type="fixed">
+          <parent link="${prefix}top_jaw_${side}_link"/>
+          <child link="${prefix}insert_${side}_link"/>
+          <origin xyz="0 0 0.0627"/>
+        </joint>
+        <link name="${prefix}insert_${side}_link"/>
+      </xacro:if>
+    </xacro:macro>
+    <xacro:egh_jaw side="left" sign="-1"/>
+    <xacro:egh_jaw side="right" sign="1"/>
+
+    <joint name="${prefix}tcp_joint" type="fixed">
+      <parent link="${prefix}base_link"/>
+      <child link="${prefix}tcp"/>
+      <origin xyz="0 0 ${tcp_z}" rpy="0 0 ${tcp_yaw}"/>
+    </joint>
+    <link name="${prefix}tcp"/>
+
+    <!-- Simulation: the jaw is a mock joint that follows its command at once. The real EGH is driven by the
+         Grasshopper plugin (Modbus TCP via TURCK), so nothing is added for real hardware. -->
+    <xacro:if value="${use_mock_hardware}">
+      <ros2_control name="${prefix}gripper" type="system">
+        <hardware>
+          <plugin>mock_components/GenericSystem</plugin>
+        </hardware>
+        <joint name="${prefix}finger_left_joint">
+          <command_interface name="position"/>
+          <state_interface name="position">
+            <param name="initial_value">${initial_opening}</param>
+          </state_interface>
+          <state_interface name="velocity"/>
+        </joint>
+      </ros2_control>
+    </xacro:if>
+  </xacro:macro>
+
+</robot>

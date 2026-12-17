@@ -7,3 +7,6 @@
 *.3dm binary
 *.gha binary
 *.dll binary
+# Files used inside Linux (the DDU-UR10-ROS2 WSL distro) must keep LF line endings.
+ros/** text eol=lf
+ros/**/*.ps1 text eol=crlf

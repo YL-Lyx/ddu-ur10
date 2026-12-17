@@ -1,0 +1,42 @@
+# MoveIt Servo settings for the SIMULATED UR10 + SCHUNK EGH (launch/servo.launch.py; used by the gamepad node).
+# Based on ur_moveit_config/config/ur_servo.yaml, with one important change:
+#   output goes to scaled_joint_trajectory_controller as a JointTrajectory, not to forward_position_controller.
+# With Float64MultiArray output Servo adds each step to the *measured* joint state, which arrives ~20 ms late,
+# so the arm moved at only ~1/5 of the commanded speed. In trajectory mode it continues from its own last
+# command (a window of max_expected_latency), so the speed is right, and no controller switching is needed.
+# Servo turns the tool about tool0; the gamepad node corrects its commands so the tool turns about egh_tcp.
+use_gazebo: false
+command_in_type: "speed_units"     # m/s and rad/s
+scale:
+  linear: 0.6                      # only for "unitless" input
+  rotational: 0.3
+  joint: 0.01
+publish_period: 0.01               # 100 Hz is plenty for a trajectory controller
+max_expected_latency: 0.1          # s of future commands kept in the trajectory
+command_out_type: trajectory_msgs/JointTrajectory
+command_out_topic: /scaled_joint_trajectory_controller/joint_trajectory
+publish_joint_positions: true
+publish_joint_velocities: false    # the controller rejects a last point with non-zero velocity
+publish_joint_accelerations: false
+# The Butterworth low-pass filter is applied to positions that already start from the last filtered command,
+# so it cut the steady speed (to ~1/5 with coefficient 10, ~1/2 with the default). The acceleration
+# limiter only shapes speed-ups and stops.
+smoothing_filter_plugin_name: "online_signal_smoothing::AccelerationLimitedPlugin"
+is_primary_planning_scene_monitor: false
+monitored_planning_scene_topic: /monitored_planning_scene   # move_group publishes its scene (with the table) here;
+                                                        # the default /planning_scene only carries diffs sent to move_group
+move_group_name: ur_manipulator
+ee_frame: tool0
+incoming_command_timeout: 0.1      # stop if no command for this long
+num_outgoing_halt_msgs_to_publish: 4
+lower_singularity_threshold: 100.0
+hard_stop_singularity_threshold: 200.0
+joint_limit_margins: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+cartesian_command_in_topic: ~/delta_twist_cmds
+joint_command_in_topic: ~/delta_joint_cmds
+joint_topic: /joint_states
+status_topic: ~/status
+check_collisions: true             # with the gripper and fingers, as in ../srdf/ur10_egh.srdf.xacro
+collision_check_rate: 10.0
+self_collision_proximity_threshold: 0.01
+scene_collision_proximity_threshold: 0.01   # m; the gamepad keeps the jaw tips 10 mm from the table box (cell_limits.py)

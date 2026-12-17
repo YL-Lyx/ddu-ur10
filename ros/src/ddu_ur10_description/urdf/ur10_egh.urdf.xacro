@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<!--
+  UR10 + SCHUNK EGH for the DDU cell.
+  The arm is ur_robot_driver's own ur.urdf.xacro, so all of its arguments work unchanged (ur_type,
+  use_mock_hardware, kinematics_params, tf_prefix, ...). The EGH is mounted on tool0 (the flange).
+  Used by:  ros2 launch ddu_ur10_bringup sim.launch.py
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="$(arg name)">
+
+  <xacro:include filename="$(find ur_robot_driver)/urdf/ur.urdf.xacro"/>
+  <xacro:include filename="$(find ddu_ur10_description)/urdf/schunk_egh.xacro"/>
+
+  <xacro:schunk_egh prefix="$(arg tf_prefix)egh_" parent="$(arg tf_prefix)tool0"
+                    use_mock_hardware="$(arg use_mock_hardware)">
+    <!-- TODO measure on Ginger: rotation of the jaw axis about the flange z axis -->
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </xacro:schunk_egh>
+
+</robot>
