@@ -10,10 +10,19 @@ using DDU.UR10.Probe;
 //   DDU.UR10.Probe egh <turck-ip> [seconds]     EGH gripper status over the TURCK (Modbus 502, reads only)
 //   DDU.UR10.Probe pad [seconds]                DualSense over raw HID (read access only)
 //   DDU.UR10.Probe teleop-link <robot-ip> [s]   what UR Teleop real mode sees before program startup (state + read-only preflight)
+//   DDU.UR10.Probe ros-env                      the DDU-UR10-ROS2 environment: WSL, distro, version (changes nothing)
+//   DDU.UR10.Probe ros [ws-uri] [seconds]       rosbridge: /joint_states rate, /compute_fk vs the plugin's FK, round trips
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
 string mode = args.Length > 0 ? args[0] : "";
+if (mode == "ros-env") return DDU.UR10.Probe.RosProbe.Env();
+if (mode == "ros")
+{
+    var uri = args.Length > 1 ? new Uri(args[1]) : DDU.UR10.Core.Ros.RosEnvironment.SimUri;
+    double s = args.Length > 2 ? double.Parse(args[2], CultureInfo.InvariantCulture) : 3;
+    return DDU.UR10.Probe.RosProbe.Run(uri, s);
+}
 int needed = mode is "pad" or "script" ? 1 : 2;
 if (mode is not ("rtde" or "dashboard" or "registers" or "script" or "egh" or "pad" or "teleop-link") || args.Length < needed)
 {

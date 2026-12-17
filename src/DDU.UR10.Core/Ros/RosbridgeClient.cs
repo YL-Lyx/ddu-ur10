@@ -125,7 +125,8 @@ public sealed class RosbridgeClient : IDisposable
         _calls[id] = tcs;
         try
         {
-            var op = new JsonObject { ["op"] = "call_service", ["id"] = id, ["service"] = service, ["args"] = args ?? new JsonObject() };
+            // A copy: a JsonNode can sit in one tree only, and callers reuse the same request.
+            var op = new JsonObject { ["op"] = "call_service", ["id"] = id, ["service"] = service, ["args"] = args?.DeepClone() ?? new JsonObject() };
             if (type is not null) op["type"] = type;
             // The bridge gives up a little after us, so our timeout is the one the caller sees.
             op["timeout"] = timeout.TotalSeconds + 1;

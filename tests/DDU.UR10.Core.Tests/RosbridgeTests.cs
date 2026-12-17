@@ -54,6 +54,11 @@ public sealed class RosbridgeTests
         Assert.Equal(1, (await slow).GetProperty("echo").GetInt32(), "slow result");
         var op = await server.WaitForOpAsync("call_service");
         Assert.Equal("/echo", (string?)op["service"], "service");
+
+        // The same request object can be sent again (found with the real bridge: a JsonNode has one parent).
+        var request = new JsonObject { ["value"] = 7 };
+        for (int i = 0; i < 3; i++)
+            Assert.Equal(7, (await client.CallServiceAsync("/echo", request, TimeSpan.FromSeconds(3))).GetProperty("echo").GetInt32(), "reused request");
     }
 
     [Test]

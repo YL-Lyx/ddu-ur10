@@ -19,7 +19,9 @@ param(
     [string]$Version = "0.1.0",
     [string]$WorkDir = "C:\dev\ddu-ur10-ros2-build",
     [string]$BaseUrl = "https://releases.ubuntu.com/noble",
-    [string]$BaseImage = "ubuntu-24.04.5-wsl-amd64.wsl"
+    [string]$BaseImage = "ubuntu-24.04.5-wsl-amd64.wsl",
+    # Start from the Ubuntu image even if an earlier, unfinished run left the temporary distro (use for releases).
+    [switch]$Clean
 )
 $ErrorActionPreference = "Stop"
 $env:WSL_UTF8 = "1"
@@ -61,9 +63,14 @@ if ($baseHash -ne $expected.ToUpperInvariant()) { throw "SHA-256 of $BaseImage d
 Write-Host "$BaseImage  $([math]::Round((Get-Item $base).Length / 1MB)) MB  sha256 $baseHash (matches SHA256SUMS)"
 
 Step "2. Temporary distro $BuildDistro"
-if (Test-Distro $BuildDistro) { Invoke-Wsl --unregister $BuildDistro }
-if (Test-Path $vm) { Remove-Item -Recurse -Force $vm }
-Invoke-Wsl --import $BuildDistro $vm $base --version 2
+if ((Test-Distro $BuildDistro) -and -not $Clean) {
+    # A run that was cut off (lost connection, WSL shut down) goes on where it stopped: apt keeps what it downloaded.
+    Write-Host "$BuildDistro exists: going on with it (use -Clean to start from the Ubuntu image again)"
+} else {
+    if (Test-Distro $BuildDistro) { Invoke-Wsl --unregister $BuildDistro }
+    if (Test-Path $vm) { Remove-Item -Recurse -Force $vm }
+    Invoke-Wsl --import $BuildDistro $vm $base --version 2
+}
 # Ubuntu's image boots with systemd; package scripts (libc6) then fail with "Failed to connect to bus" while it
 # starts. Our wsl.conf turns systemd off; the restart applies it.
 $wslRos = ConvertTo-WslPath $RosDir
