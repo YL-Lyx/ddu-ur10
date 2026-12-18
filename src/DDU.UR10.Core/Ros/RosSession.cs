@@ -434,9 +434,25 @@ public sealed class RosSession : IDisposable
         try { return await RelayAsync(service, args, null, timeout, ct).ConfigureAwait(false); }
         catch (TimeoutException)
         {
-            if (_relay) Note($"DDU MoveIt relay: no answer to {service}; asking MoveIt with rosbridge's call_service from now on");
-            _relay = false;
+            await CheckRelayAsync(service, ct).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>After a request that was not answered in time: keeps the relay when it answers a ping (then MoveIt was
+    /// slow, not the relay), else asks with call_service from now on.</summary>
+    async Task CheckRelayAsync(string service, CancellationToken ct)
+    {
+        if (!_relay) return;
+        try
+        {
+            await RelayAsync("ping", null, null, TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+            Note($"{service}: MoveIt did not answer in time (the DDU MoveIt relay is fine)");
+        }
+        catch (Exception e) when (e is TimeoutException or InvalidOperationException)
+        {
+            _relay = false;
+            Note($"DDU MoveIt relay: no answer to {service} nor to a ping; asking MoveIt with rosbridge's call_service from now on");
         }
     }
 
@@ -581,8 +597,7 @@ public sealed class RosSession : IDisposable
             }
             catch (TimeoutException)
             {
-                if (_relay) Note($"DDU MoveIt relay: no answer to a batch of checks; asking MoveIt with rosbridge's call_service from now on");
-                _relay = false;
+                await CheckRelayAsync(MoveIt.CheckState, ct).ConfigureAwait(false);
                 throw;
             }
         }
@@ -605,7 +620,12 @@ public sealed class RosSession : IDisposable
         double planningSeconds, double speedScale = 0.1, CancellationToken ct = default) =>
         MoveIt.ParsePlan(await CallAsync(MoveIt.Plan,
             MoveIt.PlanRequest(start, goal, pipeline, planner, planningSeconds, speedScale, speedScale),
-            TimeSpan.FromSeconds(planningSeconds + 15), MoveIt.PlanType, ct).ConfigureAwait(false));
+            PlanTimeout(pipeline, planningSeconds), MoveIt.PlanType, ct).ConfigureAwait(false));
+
+    /// <summary>How long to wait for a plan. CHOMP ignores the planning time: before it gives up, it tries five times
+    /// with more and more iterations (36 s measured).</summary>
+    internal static TimeSpan PlanTimeout(string pipeline, double planningSeconds) =>
+        TimeSpan.FromSeconds(Math.Max(planningSeconds, pipeline == "chomp" ? 75 : 0) + 15);
 
     /// <summary>Removes and adds collision objects; afterwards <see cref="SceneVersion"/> counts up and
     /// <see cref="SceneChanged"/> is raised (also when MoveIt refused, so nobody keeps an answer that may be stale).</summary>

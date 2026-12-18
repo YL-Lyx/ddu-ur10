@@ -89,6 +89,7 @@ public abstract class RosJobComponent : GH_Component
             return;
         }
 
+        Message = "";   // no old result's message on inputs that cannot be used
         RosJob? job;
         try { job = Prepare(da, session); }
         catch (ArgumentException e)

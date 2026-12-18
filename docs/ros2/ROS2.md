@@ -1,6 +1,6 @@
 # ROS 2 category and the DDU-UR10-ROS2 environment
 
-Status: phase 0 (groundwork). Tracking issue: YL-Lyx/ddu-ur10#1.
+Status: phase 1 (read-only + planning) works against the simulation. Tracking issue: YL-Lyx/ddu-ur10#1.
 
 ## What it is
 
@@ -66,8 +66,61 @@ temporary distro. No other distro is started, stopped or changed. Output: `C:\de
 Frames: Rhino world = pendant Base = UR `base`. Ask MoveIt for poses in `base` (`header.frame_id: base`); MoveIt's
 own planning frame is `base_link`.
 
-Diagnostics: `DDU.UR10.Probe ros-env` and `DDU.UR10.Probe ros [ws-uri] [seconds]` (subscribes and calls `/compute_fk`
-only).
+Diagnostics: `DDU.UR10.Probe ros-env`, `DDU.UR10.Probe ros [ws-uri] [seconds]` (subscribes and calls `/compute_fk`
+only) and `DDU.UR10.Probe ros-moveit` (FK, IK, scene, checks and every planner; nothing moves).
+
+### Components (phase 1)
+
+| Component | Job |
+|---|---|
+| ROS Connect | `Run` finds a running bridge or starts DDU-UR10-ROS2, waits for MoveIt, shares one session; menu: install, import, remove |
+| ROS Robot State | live joints, TCP plane, gripper opening |
+| ROS Scene | boxes and meshes as obstacles; deleting it removes them; IK, Check and Plan run again when the scene changes |
+| ROS IK / ROS FK | planes → JointTargets (optionally collision-free, gripper flip); joints → planes, compared with the plugin's own FK |
+| ROS Plan | OMPL, PTP, LIN, CHOMP, STOMP → JointTargets (LIN: one linear Cartesian target per line) |
+| ROS Check | targets or a whole Robots program (sampled) → valid / contacts |
+
+Work runs in the background (`RosJobComponent`): a result is kept per input, session and scene version, and the canvas
+stays usable. Nothing here sends motion; the targets go through Create Program and Remote as before.
+
+- **Path points.** Plan drops points within `Tolerance`, then has MoveIt check the straight joint moves between the
+  kept ones and puts points back where a move would collide (`JointPath.SimplifyCheckedAsync`).
+- **OMPL's check step.** MoveIt's default checks a motion every 0.3 rad here; 22–31 % of the plans round the test block
+  were then refused by MoveIt's final check. `moveit.launch.py` sets
+  `ompl.ur_manipulator.longest_valid_segment_fraction` to 0.001 (0.03 rad): 3 of 150 refused (2 %), median planning
+  time 0.3 s instead of 0.1 s. `totg.path_tolerance` made no difference. Plan tries OMPL and STOMP up to three times.
+- **PTP, LIN and CHOMP** do not search: they fail when the direct way is blocked (the message says so). LIN also fails
+  from the straight-up start pose (singular). CHOMP ignores the planning time and can need 36 s to give up.
+
+### DDU MoveIt relay
+
+rosbridge 2.7.1 creates and destroys a service client for every `call_service`, so each call waits for DDS discovery:
+8–10 ms after a start, 28–380 ms after an hour. `ddu_moveit_relay` (package `ddu_ur10_ros2`) keeps the clients and
+takes requests as JSON on `/ddu/moveit/request`, answers on `/ddu/moveit/response` (std_msgs/String), also in batches:
+1000 checks in about 1.1 s. It relays six asking services only (FK, IK, check, plan, scene, planner list), none that
+moves a robot, and keeps at most six requests in flight (move_group's queue holds ten and drops the rest). Without the
+relay the plugin uses `call_service`. A request that times out drops the relay only when a ping fails too.
+
+**The published environment must contain the relay and the OMPL setting: rebuild the archive (0.1.0 has neither).**
+
+### Phase 1 results (2026-12-18, simulation only, Rhino 9.2 with .NET 10 and Robots 2.4.6)
+
+| Check | Result |
+|---|---|
+| Rhino 9 with the editor, example definition | Run → planned and checked in 1.7 s (bridge already running); longest UI stall 0.18 s |
+| Planned program (OMPL, STOMP) | 4 and 9 targets round the block; 343 and 253 of all samples valid |
+| The same goals without planning | 34 of 96 samples collide with the block |
+| PTP, LIN, CHOMP on this task | fail with an explanation, as expected; CHOMP after 15 s |
+| Run off and on again | disconnects, reconnects, same results |
+| ROS FK against the plugin's FK | < 0.001 mm |
+| Headless: `DDU.UR10.GH.Smoke -- --ros` | 20/20 |
+| Core tests | 156/156 |
+
+Not tested: Rhino 8 with the editor, a PC without WSL, the `real` profile, execution on URSim or a robot.
+
+Try it: `DDU.UR10.GH.Smoke -- --ros-example <file.gh>` writes the definition,
+`tools/rhino/Open-Rhino.ps1 -Gh <file.gh> -Rhino <Rhino.exe> -Plugin <build folder>` opens it. Headless Rhino never runs
+`GH_Document.ScheduleSolution`, so the smoke test calls the document's timer tick itself.
 
 ## Phase 0 results (2026-12-17, Yuxi's PC: Windows 10 19045, WSL 3.0.5, `.wslconfig` memory 6 GB)
 

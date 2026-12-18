@@ -43,6 +43,10 @@ def launch_setup(context):
         "robot_description_planning.default_velocity_scaling_factor": float(arg("velocity_scaling")),
         "robot_description_planning.default_acceleration_scaling_factor": float(arg("acceleration_scaling")),
     }
+    # OMPL checks a motion for collisions every (fraction x size of the joint space). Six joints of +-360 deg make a
+    # joint space of 30.8 rad, so MoveIt's default fraction 0.01 checks every 0.3 rad (17 deg): paths cut through
+    # obstacles between two checks, and MoveIt's final check then refuses the plan. 0.001: every 0.03 rad (1.8 deg).
+    ompl_checks = {"ompl.ur_manipulator.longest_valid_segment_fraction": 0.001}
 
     # MoveIt reads the robot model from /robot_description, so wait for the robot (its driver) first.
     wait_robot_description = Node(
@@ -56,6 +60,7 @@ def launch_setup(context):
             moveit_config.to_dict(),
             warehouse_ros_config,
             scaling,
+            ompl_checks,
             {"use_sim_time": False, "publish_robot_description_semantic": True},
         ],
     )

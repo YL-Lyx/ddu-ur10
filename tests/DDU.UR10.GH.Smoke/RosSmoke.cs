@@ -63,103 +63,103 @@ internal static partial class Smoke
         Panel("Notes", 40, 40, 380, 300, RosNotes);
 
         // 1 Connect
-        var runToggle = Place(new GH_BooleanToggle { NickName = "Run", Value = run }, 470, 60);
-        var connect = Place(new RosConnectComponent(), 640, 60);
+        var runToggle = Place(new GH_BooleanToggle { NickName = "Run", Value = run }, 470, 85);
+        var connect = Place(new RosConnectComponent(), 640, 85);
         connect.Params.Input[0].AddSource(runToggle);
         var status = Panel("ROS status", 800, 40, 380, 90);
         status.AddSource(connect.Params.Output[1]);
         Group("1  ROS Connect (Run starts DDU-UR10-ROS2 if needed)", Color.FromArgb(150, 170, 200, 230), runToggle, connect, status);
 
         // 2 Robot state
-        var state = Place(new RosRobotStateComponent(), 640, 200);
+        var state = Place(new RosRobotStateComponent(), 640, 240);
         state.Params.Input[0].AddSource(connect.Params.Output[0]);
-        var stateInfo = Panel("State", 800, 190, 380, 60);
+        var stateInfo = Panel("State", 800, 210, 380, 60);
         stateInfo.AddSource(state.Params.Output[4]);
         Group("2  ROS Robot State (live /joint_states)", Color.FromArgb(150, 200, 230, 200), state, stateInfo);
 
         // 3 Scene: a table and a block
-        var obstacles = Place(new Param_Box { NickName = "Obstacles" }, 470, 330);
+        var obstacles = Place(new Param_Box { NickName = "Obstacles" }, 470, 375);
         obstacles.PersistentData.Append(new GH_Box(Table));
         obstacles.PersistentData.Append(new GH_Box(Block));
-        var names = Place(new Param_String { NickName = "Names" }, 470, 370);
+        var names = Place(new Param_String { NickName = "Names" }, 470, 410);
         names.PersistentData.Append(new GH_String("table"));
         names.PersistentData.Append(new GH_String("block"));
-        var scene = Place(new RosSceneComponent(), 640, 340);
+        var scene = Place(new RosSceneComponent(), 640, 392);
         scene.Params.Input[0].AddSource(connect.Params.Output[0]);
         scene.Params.Input[1].AddSource(obstacles);
         scene.Params.Input[2].AddSource(names);
-        var sceneInfo = Panel("Scene", 800, 330, 380, 50);
+        var sceneInfo = Panel("Scene", 800, 367, 380, 50);
         sceneInfo.AddSource(scene.Params.Output[1]);
         Group("3  ROS Scene (obstacles for IK, Check and Plan)", Color.FromArgb(150, 230, 210, 170), obstacles, names, scene, sceneInfo);
 
         // 4 IK for two goals
-        var goals = Place(new Param_Plane { NickName = "Goals" }, 470, 470);
+        var goals = Place(new Param_Plane { NickName = "Goals" }, 470, 530);
         goals.PersistentData.Append(new GH_Plane(Down(GoalA)));
         goals.PersistentData.Append(new GH_Plane(Down(GoalB)));
-        var flip = Place(new GH_BooleanToggle { NickName = "Flip", Value = true }, 470, 510);
-        var ik = Place(new RosIkComponent(), 640, 480);
+        var flip = Place(new GH_BooleanToggle { NickName = "Flip", Value = true }, 470, 575);
+        var ik = Place(new RosIkComponent(), 640, 550);
         ik.Params.Input[0].AddSource(connect.Params.Output[0]);
         ik.Params.Input[1].AddSource(goals);
         ik.Params.Input[5].AddSource(flip);
-        var ikError = Panel("IK", 800, 470, 380, 50);
+        var ikError = Panel("IK", 800, 525, 380, 50);
         ikError.AddSource(ik.Params.Output[3]);
-        var fk = Place(new RosFkComponent(), 640, 600);
+        var fk = Place(new RosFkComponent(), 640, 680);
         fk.Params.Input[0].AddSource(connect.Params.Output[0]);
         fk.Params.Input[1].AddSource(ik.Params.Output[0]);
-        var fkInfo = Panel("FK", 800, 590, 380, 50);
+        var fkInfo = Panel("FK", 800, 655, 380, 50);
         fkInfo.AddSource(fk.Params.Output[3]);
         Group("4  ROS IK → ROS FK (frames, TCP and units agree: 0 mm)", Color.FromArgb(150, 230, 200, 230), goals, flip, ik, ikError, fk, fkInfo);
 
         // 5 Plan around the block → Robots program → ROS Check
-        var planner = Place(new GH_ValueList { NickName = "Planner", ListMode = GH_ValueListMode.DropDown }, 470, 730);
+        var planner = Place(new GH_ValueList { NickName = "Planner", ListMode = GH_ValueListMode.DropDown }, 450, 870);
         planner.ListItems.Clear();
         foreach (string p in new[] { "OMPL", "PTP", "LIN", "CHOMP", "STOMP" }) planner.ListItems.Add(new GH_ValueListItem(p, $"\"{p}\""));
         planner.SelectItem(0);
-        var plan = Place(new RosPlanComponent(), 640, 720);
+        var plan = Place(new RosPlanComponent(), 640, 870);
         plan.Params.Input[0].AddSource(connect.Params.Output[0]);
         plan.Params.Input[2].AddSource(ik.Params.Output[0]);
         plan.Params.Input[3].AddSource(planner);
-        var planInfo = Panel("Plan", 800, 700, 380, 90);
+        var planInfo = Panel("Plan", 800, 815, 380, 110);
         planInfo.AddSource(plan.Params.Output[3]);
-        var robotName = Place(new Param_String { NickName = "Robot name" }, 1240, 640);
+        var robotName = Place(new Param_String { NickName = "Robot name" }, 1240, 840);
         robotName.PersistentData.Append(new GH_String("DDU-UR10-Ginger"));
-        var robot = Robots("7722D7E3-98DE-49B5-9B1D-E0D1B938B4A7", 1400, 640);
+        var robot = Robots("7722D7E3-98DE-49B5-9B1D-E0D1B938B4A7", 1400, 840);
         foreach (var old in robot.Params.Input[0].Sources.ToArray())
         {
             robot.Params.Input[0].RemoveSource(old);
             doc.RemoveObject(old, false);
         }
         robot.Params.Input[0].AddSource(robotName);
-        var program = Robots("7E7D6476-7667-493E-8BCD-88244BB16138", 1400, 730);
+        var program = Robots("7E7D6476-7667-493E-8BCD-88244BB16138", 1400, 1010);
         program.NickName = "Planned program";
         program.Params.Input[1].AddSource(robot.Params.Output[0]);
         program.Params.Input[2].AddSource(plan.Params.Output[0]);
-        var simulation = Robots("6CE35140-A625-4686-B8B3-B734D9A36CFC", 1600, 730);
+        var simulation = Robots("6CE35140-A625-4686-B8B3-B734D9A36CFC", 1620, 980);
         simulation.Params.Input[0].AddSource(program.Params.Output[0]);
-        var slider = Place(new GH_NumberSlider(), 1400, 830);
+        var slider = Place(new GH_NumberSlider(), 1320, 1100);
         slider.Slider.Minimum = 0;
         slider.Slider.Maximum = 1;
         slider.Slider.DecimalPlaces = 3;
         slider.SetSliderValue(0);
         slider.NickName = "Time";
         simulation.Params.Input[1].AddSource(slider);
-        var checkPlan = Place(new RosCheckComponent(), 1600, 880);
+        var checkPlan = Place(new RosCheckComponent(), 1620, 1150);
         checkPlan.Params.Input[0].AddSource(connect.Params.Output[0]);
         checkPlan.Params.Input[1].AddSource(program.Params.Output[0]);
-        var checkPlanInfo = Panel("Planned program check", 1760, 870, 300, 60);
+        var checkPlanInfo = Panel("Planned program check", 1780, 1120, 300, 60);
         checkPlanInfo.AddSource(checkPlan.Params.Output[2]);
         Group("5  ROS Plan → Robots program → ROS Check", Color.FromArgb(150, 200, 230, 230),
             planner, plan, planInfo, robotName, robot, program, simulation, slider, checkPlan, checkPlanInfo);
 
         // 6 For comparison: the same two goals as a program without planning (straight joint move through the block)
-        var direct = Robots("7E7D6476-7667-493E-8BCD-88244BB16138", 1400, 1010);
+        var direct = Robots("7E7D6476-7667-493E-8BCD-88244BB16138", 1400, 1330);
         direct.NickName = "Unplanned program";
         direct.Params.Input[1].AddSource(robot.Params.Output[0]);
         direct.Params.Input[2].AddSource(ik.Params.Output[0]);
-        var checkDirect = Place(new RosCheckComponent(), 1600, 1010);
+        var checkDirect = Place(new RosCheckComponent(), 1620, 1330);
         checkDirect.Params.Input[0].AddSource(connect.Params.Output[0]);
         checkDirect.Params.Input[1].AddSource(direct.Params.Output[0]);
-        var checkDirectInfo = Panel("Unplanned program check", 1760, 1000, 300, 60);
+        var checkDirectInfo = Panel("Unplanned program check", 1780, 1300, 300, 60);
         checkDirectInfo.AddSource(checkDirect.Params.Output[2]);
         Group("6  For comparison: the goals without planning", Color.FromArgb(150, 240, 190, 190), direct, checkDirect, checkDirectInfo);
 
@@ -288,7 +288,8 @@ internal static partial class Smoke
         using var doc = new GH_Document { Enabled = true };
         BuildRos(doc, run: false);
         // Claude or Codex can read this definition and Rhino while someone tests it (Access Read).
-        var agent = AddAgentGroup(doc, 470, 1160).Agent;
+        var agent = AddAgentGroup(doc, 470, 1330).Agent;
+        foreach (var g in doc.Objects.OfType<GH_Group>().Where(g => g.NickName.Contains("Agent Connector"))) g.NickName = "7  Agent Connector (Claude, Codex)";
         Solve(doc);
         foreach (var o in doc.Objects) o.Attributes.ExpireLayout();
         foreach (var o in doc.Objects) o.Attributes.PerformLayout();

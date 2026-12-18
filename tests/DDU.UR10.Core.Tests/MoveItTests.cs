@@ -163,6 +163,8 @@ public sealed class MoveItTests
     sealed class FakeRelay
     {
         public bool Silent;
+        /// <summary>A service the relay passes on but MoveIt does not answer.</summary>
+        public string? Unanswered;
         public int Requests, Batches;
     }
 
@@ -220,6 +222,7 @@ public sealed class MoveItTests
                 var request = JsonNode.Parse((string)op["msg"]!["data"]!)!;
                 string id = (string)request["id"]!;
                 Interlocked.Increment(ref relay.Requests);
+                if (relay.Unanswered is not null && (string?)request["service"] == relay.Unanswered) return [];
                 switch ((string?)request["service"])
                 {
                     case "ping":
@@ -331,6 +334,30 @@ public sealed class MoveItTests
         Assert.False(session.UsesRelay, "a silent relay is dropped");
         AssertChecks(await session.CheckManyAsync(Poses), "after the fallback");
         Assert.True(bridge.Count("call_service") - CountRosapi(bridge) >= 3, "now by call_service");
+    }
+
+    [Test]
+    public async Task Relay_IsKept_WhenOnlyMoveItIsSlow()
+    {
+        var relay = new FakeRelay();
+        await using var bridge = new FakeRosbridge(MoveItBridge(relay: relay));
+        using var session = new RosSession(new RosProfile("sim", bridge.Uri, 20), new FakeHost(Ready));
+        session.Start();
+        await Until(() => session.UsesRelay && session.IsReady, session: session);
+
+        relay.Unanswered = MoveIt.CheckState;
+        await ThrowsAsync<TimeoutException>(() => session.CheckAsync(Poses[0]));
+        Assert.True(session.UsesRelay, "the relay answers pings, so it stays in use");
+        relay.Unanswered = null;
+        AssertChecks(await session.CheckManyAsync(Poses), "afterwards");
+        Assert.Equal(0, bridge.Count("call_service") - CountRosapi(bridge), "still no call_service for MoveIt");
+    }
+
+    [Test]
+    public void PlanTimeout_LeavesChompTimeToGiveUp()
+    {
+        Assert.Equal(20.0, RosSession.PlanTimeout("ompl", 5).TotalSeconds, "planning time + 15 s");
+        Assert.True(RosSession.PlanTimeout("chomp", 5).TotalSeconds >= 60, "CHOMP takes about 36 s to give up");
     }
 
     static int CountRosapi(FakeRosbridge bridge) => bridge.Received.Count(o => (string?)o["op"] == "call_service" && (string?)o["service"] == "/rosapi/services");

@@ -143,14 +143,14 @@ public sealed class RosPlanComponent : RosJobComponent
                     var ik = await session.IkAsync(goals[i].Flange!.Value, from, true, 0.2, ct).ConfigureAwait(false);
                     goal = ik.Joints ?? throw new RosException($"goal {i}: {ik.Result.Message}");
                 }
-                // OMPL, CHOMP and STOMP are random: now and then MoveIt's final check of the path finds a contact the
-                // planner's coarser checks missed, and the next try is fine. Pilz gives the same answer every time.
-                int tries = planner.Pipeline == "pilz_industrial_motion_planner" ? 1 : 3, attempt = 0;
+                // OMPL and STOMP are random: now and then MoveIt's final check of the path finds a contact the planner's
+                // coarser checks missed, and the next try is fine. Pilz and CHOMP give the same answer every time.
+                int tries = planner.Pipeline is "ompl" or "stomp" ? 3 : 1, attempt = 0;
                 PlannedPath path;
                 do path = await session.PlanAsync(from, goal, planner.Pipeline, planner.Planner, time, ct: ct).ConfigureAwait(false);
                 while (!path.Result.Success && ++attempt < tries);
                 if (!path.Result.Success)
-                    throw new RosException($"goal {i} ({plannerName}): {path.Result.Message}" + (tries > 1 ? $" ({tries} tries)" : ""));
+                    throw new RosException($"goal {i} ({plannerName}): {path.Result.Message}" + (tries > 1 ? $" ({tries} tries)" : "") + Hint(planner.Planner));
                 bool linear = planner.Planner == "LIN";
                 // A straight line is the controller's own MoveL: only its end is a target. Other paths: joint targets,
                 // fewer than MoveIt's points, but never a straight joint move that MoveIt finds in collision.
@@ -210,4 +210,15 @@ public sealed class RosPlanComponent : RosJobComponent
         da.SetData(3, info.ToString().TrimEnd());
         Message = $"{kept.Count} targets";
     }
+
+    /// <summary>What to do when a planner that does not search finds no path.</summary>
+    static string Hint(string planner) => planner.ToUpperInvariant() switch
+    {
+        "PTP" => ". PTP turns every joint straight to the goal and does not go round obstacles; OMPL does.",
+        "LIN" => ". LIN moves the TCP on a straight line: it does not go round obstacles, and it fails near singular poses " +
+                 "such as the straight-up start pose. Reach the line's start with OMPL or PTP.",
+        "CIRC" => ". CIRC needs a constraint point, which ROS Plan does not send.",
+        "CHOMP" => ". CHOMP only bends the straight joint move and often finds no way round larger obstacles; OMPL does.",
+        _ => "",
+    };
 }
