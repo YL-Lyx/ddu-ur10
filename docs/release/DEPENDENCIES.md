@@ -7,10 +7,10 @@ Checked 2026-12-15 against the sources at `release`, the built package and a hea
 
 | File | Kind | Consumer | Required | Notes |
 |---|---|---|---|---|
-| `DDU_UR10.gha` | managed, net8.0-windows, AnyCPU | Grasshopper | yes | Assembly ID `7bca7486-65bb-4bbe-87c0-721d47a71690` (never changes). No reference to Robots: loads without it. |
+| `DDU_UR10.gha` | managed, net8.0, AnyCPU | Grasshopper | yes | Assembly ID `7bca7486-65bb-4bbe-87c0-721d47a71690` (never changes). No reference to Robots: loads without it. |
 | `DDU.UR10.Core.dll` | managed, net8.0 | GHA, relay tests | yes | Pad, teleop, RTDE, Modbus, kinematics, MCP server. |
-| `DDU.UR10.Vision.dll` | managed, net8.0-windows | GHA | yes | Camera hub; embeds `phone.html`, `panel.html` (checked by Test-Package). |
-| `DDU.UR10.Robots.dll` | managed, net8.0-windows | GHA via `RobotsBridge` | only with Robots | Compiled against Robots 2.4.6; loaded with `Assembly.LoadFrom` only when an assembly named `Robots` ≥ 2.0 is already loaded. |
+| `DDU.UR10.Vision.dll` | managed, net8.0 | GHA | yes | Camera hub; embeds `phone.html`, `panel.html` (checked by Test-Package). |
+| `DDU.UR10.Robots.dll` | managed, net8.0 | GHA via `RobotsBridge` | only with Robots | Compiled against Robots 2.4.6; loaded with `Assembly.LoadFrom` only when an assembly named `Robots` ≥ 2.0 is already loaded. |
 | `DDU.UR10.AgentRelay.exe` + `.dll` + `.runtimeconfig.json` + `.deps.json` | x64 apphost + managed net8.0, `rollForward: Major`, invariant globalization | Claude Desktop / Codex / Claude Code (started by them) | only for the Agent Connector | Framework-dependent: needs a .NET 8+ runtime in `Program Files\dotnet` (installed with Rhino 8.20+/Rhino 9 – to be confirmed on a clean PC). Copied to `%LOCALAPPDATA%\DDU_UR10\agent\relay` when a connector first runs, so client configs survive plugin updates. |
 | `manifest.yml`, `icon.png` | metadata | Package Manager | yes | Icon drawn for this package (no third-party artwork). |
 | `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt` | legal | users | yes for public | **Missing (R05).** |

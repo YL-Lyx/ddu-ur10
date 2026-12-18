@@ -43,6 +43,9 @@ dotnet run --project tests/DDU.UR10.Vision.Tests
 dotnet run --project tests/DDU.UR10.GH.Smoke
 ```
 
+On a Mac, build `src/DDU.UR10.GH` and `src/DDU.UR10.Robots` (against Rhino 8 for Mac) and run the Core and Vision tests; the
+whole solution and the smoke test need Windows. GitHub checks both systems on every pull request (`.github/workflows/macos.yml`).
+
 The plugin lands in `artifacts/plugin/Debug/` (`DDU_UR10.gha` + its DLLs). To load it in Grasshopper during
 development, add that folder in Grasshopper: File → Special Folders → Developer Settings → Library folders.
 

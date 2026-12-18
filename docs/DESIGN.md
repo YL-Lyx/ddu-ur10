@@ -368,7 +368,7 @@ The lightbar is not a safety indicator, because Steam and other software change 
 | CI | every build checks the produced file names (so nothing ships as `any-any`) and load-tests under `/netcore-8` and `/netcore-10` |
 | Offline install | docs: drag the .yak into Rhino, or `yak install <file>`; labs can use a local package source |
 | Duplicate install | if both a Package Manager install and a manual copy in Libraries are found, ask the user to delete the manual one |
-| System requirements | Windows 10 / 11 + Rhino 8 (Rhino 8 does not support ARM, Remote Desktop or VMs); Rhino 9: officially Windows 11 only, x64 emulation on ARM. Mac and Rhino 7 are not supported; the description says so |
+| System requirements | Windows 10 / 11 + Rhino 8 (Rhino 8 does not support ARM, Remote Desktop or VMs); Rhino 9: officially Windows 11 only, x64 emulation on ARM. Rhino 7 is not supported; the description says so. **macOS** (decided 2026-12-18): the same net8.0 build is meant to run in Rhino 8 and 9 for Mac; in progress, see 8.2 |
 | Notes for IT | publisher, install location, why HID access is needed. Ports: **teleop is outbound only**, all to 192.168.1.x (RTDE 30004, script 30002, read-only 30011, Dashboard 29999, Modbus 502 to the TURCK). **The phone camera needs inbound** TCP 8443 (8444–8450 if taken), local subnet only; on managed PCs IT may have to add this one rule. The local API on 127.0.0.1:8791 is loopback only and off by default (see docs/vision/CAMERA.md). Optional: outbound HTTPS to the project's model address when a user downloads a vision model; not needed when the models are imported from the DDU shared drive |
 | Code repository | outside OneDrive (`C:\dev\ddu-ur10`, git): build folders inside OneDrive get locked by sync |
 
@@ -400,6 +400,25 @@ Consequences and approach:
     UDP, time sync, model downloads.
   - So the camera part must not initiate connections outside 192.168.1.x either, and the hub itself serves all of the
     phone page's content. The only exception is a vision model download that the user starts (see 8.1).
+
+### 8.2 macOS (in progress, not released)
+
+One net8.0 build serves both systems. Rhino for Mac brings its own `System.Windows.Forms` and `System.Drawing.Common`; on
+Windows .NET supplies them. The published package stays `win` until the plugin has been tested in Rhino on a real Mac.
+
+| Part | macOS today |
+|---|---|
+| Cell, simulation, robot connection, gripper, phone camera | same code; not yet tried in Rhino on a Mac |
+| UR Teleop (DualSense) | says it needs Windows: the reader uses the Windows HID driver |
+| Agent Connector | runs, but connecting the desktop apps is switched off: the relay is a Windows program |
+| DDU-UR10-Vision (object detection, calibration) | says it has no macOS version yet |
+
+`.github/workflows/macos.yml` checks every pull request and `main`: it builds on Windows, looks up every Rhino, Grasshopper,
+Robots, Windows Forms and System.Drawing call of that build in Rhino 8 and 9 for Mac (`tests/DDU.UR10.MacCheck`), runs the
+Core and Vision tests on macOS and compiles the plugin there. It does not start Rhino, so windows, menus and drawing still
+need a person at a Mac.
+
+macOS 15 and later ask once whether Rhino may use the local network; without it every robot connection fails with "no route".
 
 ---
 

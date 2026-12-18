@@ -40,16 +40,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ref" && cd "$RUNNER_TEMP/ref"
           for p in rhinocommon grasshopper; do
             curl -fsSL --retry 3 -o $p.zip "https://api.nuget.org/v3-flatcontainer/$p/$RHINO_REFERENCES/$p.$RHINO_REFERENCES.nupkg"
-            unzip -q $p.zip -d $p
+            7z x -y -bso0 -o$p $p.zip
           done
-          curl -fsSL --retry 3 -o robots.zip "$ROBOTS_YAK" && unzip -q robots.zip -d robots
+          curl -fsSL --retry 3 -o robots.zip "$ROBOTS_YAK" && 7z x -y -bso0 -orobots robots.zip
+          ls */lib/net7.0/*.dll robots/Robots.*
       - name: Build the plugin
         shell: bash
         run: |
           ref="$(cygpath -m "$RUNNER_TEMP")/ref"
           for p in src/DDU.UR10.GH src/DDU.UR10.Robots tools/DDU.UR10.AgentRelay; do
-            dotnet build $p -c Release -v minimal "-p:RhinoSystemDir=$ref/rhinocommon/lib/net8.0" \
-              "-p:GrasshopperDir=$ref/grasshopper/lib/net8.0" "-p:RobotsDir=$ref/robots"
+            dotnet build $p -c Release -v minimal "-p:RhinoSystemDir=$ref/rhinocommon/lib/net7.0" \
+              "-p:GrasshopperDir=$ref/grasshopper/lib/net7.0" "-p:RobotsDir=$ref/robots"
           done
       - uses: actions/upload-artifact@v7
         with:
