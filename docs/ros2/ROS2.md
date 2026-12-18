@@ -101,7 +101,7 @@ takes requests as JSON on `/ddu/moveit/request`, answers on `/ddu/moveit/respons
 moves a robot, and keeps at most six requests in flight (move_group's queue holds ten and drops the rest). Without the
 relay the plugin uses `call_service`. A request that times out drops the relay only when a ping fails too.
 
-**The published environment must contain the relay and the OMPL setting: rebuild the archive (0.1.0 has neither).**
+The scene belongs to MoveIt, not to one Rhino: two Rhino sessions on the same bridge see each other's obstacles.
 
 ### Phase 1 results (2026-12-18, simulation only, Rhino 9.2 with .NET 10 and Robots 2.4.6)
 
@@ -116,6 +116,16 @@ relay the plugin uses `call_service`. A request that times out drops the relay o
 | Headless: `DDU.UR10.GH.Smoke -- --ros` | 20/20 |
 | Core tests | 156/156 |
 
+### Environment archive, rebuilt 2026-12-18 (not published)
+
+| Check | Result |
+|---|---|
+| `build.ps1 -Version 0.1.0 -Clean` in one go | 31 min (apt 12.5 min, export 9 min) |
+| `DDU-UR10-ROS2-0.1.0.tar.gz` | 966,379,520 bytes, sha256 `4b0695449dab2cd9cf39910f5224b7ee9591adc145ba8c146fc8e4f9c7f5a72a` |
+| Imported as a temporary distro | 40 s; 3.4 GB; all 20 files of `ros/src` equal the repository |
+| 60 OMPL plans round the test block | 59 succeed (the relay and the OMPL setting are in the archive) |
+| Headless: `DDU.UR10.GH.Smoke -- --ros` against it | 20/20, with no other Rhino on the bridge |
+
 Not tested: Rhino 8 with the editor, a PC without WSL, the `real` profile, execution on URSim or a robot.
 
 Try it: `DDU.UR10.GH.Smoke -- --ros-example <file.gh>` writes the definition,
@@ -126,7 +136,7 @@ Try it: `DDU.UR10.GH.Smoke -- --ros-example <file.gh>` writes the definition,
 
 | Check | Result |
 |---|---|
-| Build (`build.ps1 -Version 0.1.0`) | `DDU-UR10-ROS2-0.1.0.tar.gz` **924 MB** (3.4 GB unpacked), sha256 `1227b3d95b7a43ac24eae42a3cacae84d10fba42674cf3a50cd99871f211b4be`. The clean build was cut twice (dropped download; WSL shut down from outside at 16:30) and finished by resuming: last part 8 min. A clean build in one go is not timed yet |
+| First build (`build.ps1 -Version 0.1.0`) | 924 MB (3.4 GB unpacked), without the relay; replaced by the 2026-12-18 build above |
 | Packages | move_group 2.12.4, ur_robot_driver 3.10.0, rosbridge_server 2.7.1 (Jazzy apt, 2026-11-05 sync) |
 | Import (`wsl --import`, no admin) | 23 s; the target folder must exist first (`RosEnvironment.Import` creates it) |
 | First start + `ddu-ur10-ros2 version` | 1.9 s |
