@@ -105,7 +105,7 @@ public sealed class TeleopSession : IDisposable
         engine = new TeleopEngine(mode, cell, tcpZ) { Gripper = gripper };
         if (pad is null)
         {
-            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The DualSense reader needs Windows.");
+            if (!PadSupport.Available) throw new PlatformNotSupportedException(PadSupport.Missing);
             this.pad = new PadReader();
             ownsPad = true;
         }

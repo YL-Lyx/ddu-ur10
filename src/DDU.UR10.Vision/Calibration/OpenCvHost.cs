@@ -70,7 +70,7 @@ public static class OpenCvHost
                 }
             }
             if (_status.Length == 0)
-                _status = $"The optional package {OnnxHost.PackageName} (OpenCV) is not installed. Install it with the Package Manager (search DDU-UR10-Vision).";
+                _status = OnnxHost.NotInstalled("OpenCV");
         }
     }
 

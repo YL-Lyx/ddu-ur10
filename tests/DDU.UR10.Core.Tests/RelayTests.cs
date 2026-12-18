@@ -19,7 +19,7 @@ public static class RelayTests
             dir = typeof(RelayTests).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
                 .Cast<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "PluginDir")?.Value;
         Assert.True(!string.IsNullOrEmpty(dir), "plugin folder known");
-        string exe = Path.Combine(dir!, "DDU.UR10.AgentRelay.exe");
+        string exe = Path.Combine(dir!, OperatingSystem.IsWindows() ? "DDU.UR10.AgentRelay.exe" : "DDU.UR10.AgentRelay");
         Assert.True(File.Exists(exe), "relay built: " + exe);
         return exe;
     }

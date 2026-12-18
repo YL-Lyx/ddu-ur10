@@ -2,16 +2,28 @@
   <!-- Owned by the vision session. Run with "dotnet run" on this project; an optional test-name filter goes after a double dash. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFramework Condition="'$(IsMac)' != 'true'">net8.0-windows</TargetFramework>
+    <UseWindowsForms Condition="'$(IsMac)' != 'true'">true</UseWindowsForms>
+    <!-- macOS: compiled against Rhino's System.Drawing and run with it (MacLibraries.cs). -->
+    <TargetFramework Condition="'$(IsMac)' == 'true'">net8.0</TargetFramework>
+    <UsesWindowsForms Condition="'$(IsMac)' == 'true'">true</UsesWindowsForms>
     <RootNamespace>DDU.UR10.Vision.Tests</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\DDU.UR10.Vision\DDU.UR10.Vision.csproj" />
     <ProjectReference Include="..\DDU.UR10.TestKit\DDU.UR10.TestKit.csproj" />
-    <!-- Built first; the tests load it at run time from artifacts\vision\<Configuration>, as the plugin does. -->
+  </ItemGroup>
+  <ItemGroup Condition="'$(IsMac)' != 'true'">
+    <!-- Built first; the tests load it at run time from artifacts\vision\<Configuration>, as the plugin does.
+         Windows only so far: without them the tests that need them are skipped. -->
     <ProjectReference Include="..\..\src\DDU.UR10.Vision.Onnx\DDU.UR10.Vision.Onnx.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\DDU.UR10.Vision.OpenCv\DDU.UR10.Vision.OpenCv.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(IsMac)' == 'true'">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>RhinoSystemDir</_Parameter1>
+      <_Parameter2>$(RhinoSystemDir)</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 </Project>

@@ -29,6 +29,10 @@ public static class OnnxHost
     const string AdapterType = "DDU.UR10.Vision.Onnx.OnnxAdapter";
     public const string PackageName = "DDU-UR10-Vision";
 
+    internal static string NotInstalled(string library) => OperatingSystem.IsMacOS()
+        ? $"The optional package {PackageName} ({library}) has no macOS version yet: this component needs Windows."
+        : $"The optional package {PackageName} ({library}) is not installed. Install it with the Package Manager (search DDU-UR10-Vision).";
+
     static readonly object Gate = new();
     static bool _resolved;
     static Binding? _binding;
@@ -112,7 +116,7 @@ public static class OnnxHost
                 }
             }
             if (_status.Length == 0)
-                _status = $"The optional package {PackageName} (ONNX Runtime) is not installed. Install it with the Package Manager (search DDU-UR10-Vision).";
+                _status = NotInstalled("ONNX Runtime");
         }
     }
 

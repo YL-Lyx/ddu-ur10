@@ -11,7 +11,7 @@ public enum ConnectFailureKind
     Timeout,
     /// <summary>Windows refused the connection (WSAEACCES, 10013): usually a firewall rule for this program.</summary>
     BlockedByFirewall,
-    /// <summary>No route to the host or network: wrong subnet, adapter down, VPN.</summary>
+    /// <summary>No route to the host or network: wrong subnet, adapter down, VPN; on macOS also no local network permission.</summary>
     Unreachable,
     /// <summary>Anything else.</summary>
     Other,
@@ -21,7 +21,7 @@ public enum ConnectFailureKind
 public sealed class ConnectFailureException : IOException
 {
     public ConnectFailureException(ConnectFailureKind kind, string host, int port, Exception? inner = null)
-        : base(Describe(kind, host, port), inner)
+        : base(Describe(kind, host, port, OperatingSystem.IsMacOS()), inner)
     {
         Kind = kind;
         Host = host;
@@ -42,7 +42,7 @@ public sealed class ConnectFailureException : IOException
         _ => ConnectFailureKind.Other,
     };
 
-    static string Describe(ConnectFailureKind kind, string host, int port) => kind switch
+    internal static string Describe(ConnectFailureKind kind, string host, int port, bool mac) => kind switch
     {
         ConnectFailureKind.Refused =>
             $"{host}:{port} refused the connection: the device is on, but the service on port {port} is not running or is disabled.",
@@ -50,6 +50,10 @@ public sealed class ConnectFailureException : IOException
             $"{host}:{port} did not answer: check the IP address, the network cable, and that this PC is on the robot's subnet.",
         ConnectFailureKind.BlockedByFirewall =>
             $"Windows blocked the connection to {host}:{port}: a firewall rule stops this program from reaching that address.",
+        // macOS 15 and later report "no route" when the user has not allowed local network access (Apple TN3179).
+        ConnectFailureKind.Unreachable when mac =>
+            $"No route to {host}: allow Rhino in System Settings > Privacy & Security > Local Network; if it is allowed, " +
+            "check the network adapter, the subnet and any VPN.",
         ConnectFailureKind.Unreachable =>
             $"No route to {host}: the network adapter is down, the subnet is wrong, or a VPN takes the traffic.",
         _ => $"Cannot connect to {host}:{port}.",

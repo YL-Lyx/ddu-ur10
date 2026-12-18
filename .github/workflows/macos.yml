@@ -1,0 +1,109 @@
+# Can the plugin build that ships also run in Rhino for Mac?
+# 1. Windows: builds the plugin as for a release, against McNeel's reference packages (no Rhino installed).
+# 2. macOS: compares every call of that build with the libraries inside Rhino 8 and Rhino 9 for Mac, runs the tests that
+#    need no Rhino, and compiles the plugin against Rhino for Mac.
+# Rhino is only unpacked, never started: no licence and no account. Nothing is published.
+name: macOS
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RHINO_REFERENCES: 8.31.26126.13431
+  ROBOTS_YAK: https://files.mcneel.com/yak/packages/Robots-2.4.6-rh8_21-any.yak
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  build:
+    name: Build on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Reference assemblies
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ref" && cd "$RUNNER_TEMP/ref"
+          for p in rhinocommon grasshopper; do
+            curl -fsSL --retry 3 -o $p.zip "https://api.nuget.org/v3-flatcontainer/$p/$RHINO_REFERENCES/$p.$RHINO_REFERENCES.nupkg"
+            unzip -q $p.zip -d $p
+          done
+          curl -fsSL --retry 3 -o robots.zip "$ROBOTS_YAK" && unzip -q robots.zip -d robots
+      - name: Build the plugin
+        shell: bash
+        run: |
+          ref="$(cygpath -m "$RUNNER_TEMP")/ref"
+          for p in src/DDU.UR10.GH src/DDU.UR10.Robots tools/DDU.UR10.AgentRelay; do
+            dotnet build $p -c Release -v minimal "-p:RhinoSystemDir=$ref/rhinocommon/lib/net8.0" \
+              "-p:GrasshopperDir=$ref/grasshopper/lib/net8.0" "-p:RobotsDir=$ref/robots"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin
+          path: artifacts/plugin/Release
+          if-no-files-found: error
+          retention-days: 7
+
+  mac:
+    name: Rhino ${{ matrix.rhino }} for Mac
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rhino: 8, os: macos-15 }
+          - { rhino: 9, os: macos-26 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          name: plugin
+          path: plugin
+      - name: Unpack Rhino and Robots
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o rhino.dmg "https://www.rhino3d.com/www-api/download/direct?slug=rhino-for-mac/${{ matrix.rhino }}/latest"
+          hdiutil attach rhino.dmg -nobrowse -readonly -quiet -mountpoint "$RUNNER_TEMP/rhino"
+          curl -fsSL --retry 3 -o robots.zip "$ROBOTS_YAK" && unzip -q robots.zip -d robots
+          app="$(ls -d "$RUNNER_TEMP"/rhino/*.app | head -1)"
+          libs="$app/Contents/Frameworks/RhCore.framework/Versions/Current/Resources"
+          echo "$app: $(defaults read "$app/Contents/Info" CFBundleShortVersionString)"
+          ls -d "$libs/ManagedPlugIns/GrasshopperPlugin.rhp"
+          {
+            echo "RHINO_LIBS=$libs"
+            echo "GRASSHOPPER_LIBS=$libs/ManagedPlugIns/GrasshopperPlugin.rhp"
+            echo "ROBOTS_LIBS=$RUNNER_TEMP/robots"
+          } >> "$GITHUB_ENV"
+      - name: Calls of the Windows build exist in Rhino for Mac
+        run: dotnet run --project tests/DDU.UR10.MacCheck -- plugin "$RHINO_LIBS" "$GRASSHOPPER_LIBS" "$ROBOTS_LIBS"
+      - name: Core tests
+        if: success() || failure()
+        run: dotnet run --project tests/DDU.UR10.Core.Tests
+      - name: Vision tests with Rhino's drawing library
+        if: success() || failure()
+        run: dotnet run --project tests/DDU.UR10.Vision.Tests "-p:RhinoSystemDir=$RHINO_LIBS"
+      - name: Compile against Rhino for Mac
+        if: success() || failure()
+        run: |
+          for p in src/DDU.UR10.GH src/DDU.UR10.Robots; do
+            dotnet build $p -v minimal "-p:RhinoSystemDir=$RHINO_LIBS" "-p:GrasshopperDir=$GRASSHOPPER_LIBS" "-p:RobotsDir=$ROBOTS_LIBS"
+          done

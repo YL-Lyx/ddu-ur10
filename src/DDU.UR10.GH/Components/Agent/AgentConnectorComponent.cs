@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using System.Windows.Forms;
 using DDU.UR10.Core.Agent;
+using DDU.UR10.Core.Os;
 using DDU.UR10.GH.Components.Teleop;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
@@ -381,23 +382,24 @@ public sealed class AgentConnectorComponent : GH_Component
     protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)
     {
         base.AppendAdditionalComponentMenuItems(menu);
-        Menu_AppendItem(menu, "Connect Claude Desktop…", (_, _) => AgentConnect.ClaudeDesktop());
-        Menu_AppendItem(menu, "Connect Codex…", (_, _) => AgentConnect.Codex());
-        Menu_AppendItem(menu, "Connect Claude Code…", (_, _) => AgentConnect.ClaudeCode());
+        bool apps = AgentConnect.Available;
+        if (!apps) Menu_AppendItem(menu, "Connecting apps needs Windows for now", (_, _) => { }, false);
+        Menu_AppendItem(menu, "Connect Claude Desktop…", (_, _) => AgentConnect.ClaudeDesktop(), apps);
+        Menu_AppendItem(menu, "Connect Codex…", (_, _) => AgentConnect.Codex(), apps);
+        Menu_AppendItem(menu, "Connect Claude Code…", (_, _) => AgentConnect.ClaudeCode(), apps);
         Menu_AppendSeparator(menu);
-        Menu_AppendItem(menu, "Manual setup (copy)", (_, _) => AgentConnect.Manual());
+        Menu_AppendItem(menu, "Manual setup (copy)", (_, _) => AgentConnect.Manual(), apps);
         Menu_AppendItem(menu, "New token", (_, _) => AgentService.RenewToken());
-        Menu_AppendItem(menu, "Open the agent folder", (_, _) =>
-        {
-            Directory.CreateDirectory(AgentConnectorFile.Folder);
-            Process.Start("explorer.exe", AgentConnectorFile.Folder);
-        });
+        Menu_AppendItem(menu, "Open the agent folder", (_, _) => OsShell.OpenFolder(AgentConnectorFile.Folder));
     }
 }
 
 /// <summary>Connects Claude Desktop, Codex and Claude Code once per PC; each step says what it changes first.</summary>
 internal static class AgentConnect
 {
+    /// <summary>The relay that the apps start is a Windows program so far.</summary>
+    internal static bool Available => OperatingSystem.IsWindows();
+
     internal static string PluginFolder => Path.GetDirectoryName(typeof(AgentConnect).Assembly.Location) ?? "";
 
     static string Version =>
@@ -652,7 +654,7 @@ internal static class AgentService
                 catch (Exception e) { RhinoApp.WriteLine("Agent Connector: could not write connector.json: " + e.Message); }
                 registration ??= PluginLifetime.Register(s);
             }
-            if (!relayInstalled)
+            if (!relayInstalled && AgentConnect.Available)
             {
                 // Keeps the relay the apps start at a path that plugin updates do not change.
                 try { AgentSetup.InstallRelay(AgentConnect.PluginFolder); }

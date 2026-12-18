@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using DDU.UR10.Core.Os;
 using DDU.UR10.Vision;
 using DDU.UR10.Vision.Inference;
 using DDU.UR10.Vision.Models;
@@ -50,11 +50,7 @@ internal sealed class ModelWindow : Form
         var import = new Button { Text = "Import from folder..." };
         import.Click += (_, _) => Import();
         var folder = new Button { Text = "Open models folder" };
-        folder.Click += (_, _) =>
-        {
-            Directory.CreateDirectory(ModelStore.Root);
-            Process.Start(new ProcessStartInfo("explorer.exe", ModelStore.Root) { UseShellExecute = true });
-        };
+        folder.Click += (_, _) => OsShell.OpenFolder(ModelStore.Root);
         Content = new StackLayout
         {
             Spacing = 10,
@@ -202,8 +198,8 @@ internal sealed class ModelWindow : Form
         string? local = file is null ? null : ModelStore.PathOf(m, file.Name);
         try
         {
-            if (local is not null && File.Exists(local)) Process.Start(new ProcessStartInfo("notepad.exe", $"\"{local}\"") { UseShellExecute = true });
-            else if (m.LicenceUrl.Length > 0) Process.Start(new ProcessStartInfo(m.LicenceUrl) { UseShellExecute = true });
+            if (local is not null && File.Exists(local)) OsShell.EditText(local);
+            else if (m.LicenceUrl.Length > 0) OsShell.OpenUrl(m.LicenceUrl);
         }
         catch (Exception e) { VisionLog.Write("Open licence: " + e.Message); }
     }

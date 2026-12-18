@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
 using DDU.UR10.Core.Kinematics;
+using DDU.UR10.Core.Os;
 using DDU.UR10.Vision;
 using GH_IO.Serialization;
 using Grasshopper.Kernel;
@@ -403,9 +404,9 @@ public sealed partial class PhoneCameraComponent : GH_Component
             }
         }
         Menu_AppendSeparator(menu);
-        var firewall = CameraService.Firewall;
-        Menu_AppendItem(menu, "Allow phone connections (administrator)…", (_, _) => AllowPhoneConnections(),
-            firewall is null || !firewall.Open);
+        if (OperatingSystem.IsWindows())
+            Menu_AppendItem(menu, "Allow phone connections (administrator)…", (_, _) => AllowPhoneConnections(),
+                CameraService.Firewall is not { Open: true });
         Menu_AppendItem(menu, "Forget paired phones", (_, _) =>
         {
             if (MessageBox.Show("Forget all paired phones? Each phone has to scan a new QR code afterwards.", "Phone Camera",
@@ -450,17 +451,13 @@ public sealed partial class PhoneCameraComponent : GH_Component
 
     static void OpenPreview()
     {
-        try { Process.Start(new ProcessStartInfo("http://127.0.0.1:8791/") { UseShellExecute = true }); }
+        try { OsShell.OpenUrl("http://127.0.0.1:8791/"); }
         catch (Exception e) { VisionLog.Write("Open preview: " + e.Message); }
     }
 
     static void OpenFolder(string folder)
     {
-        try
-        {
-            Directory.CreateDirectory(folder);
-            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
-        }
+        try { OsShell.OpenFolder(folder); }
         catch (Exception e) { VisionLog.Write("Open folder: " + e.Message); }
     }
 

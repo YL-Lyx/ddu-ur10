@@ -29,6 +29,6 @@
   },
   "hosts": {
     "8": { "rhinoFolder": "Rhino 8", "packagesFolder": "8.0", "defaultFramework": "", "expectedTag": "rh8_\\d+-win" },
-    "9": { "rhinoFolder": "Rhino 9", "packagesFolder": "9.0", "defaultFramework": "net10.0-windows", "expectedTag": "rh9_\\d+-win" }
+    "9": { "rhinoFolder": "Rhino 9", "packagesFolder": "9.0", "defaultFramework": "net10.0", "expectedTag": "rh9_\\d+-win" }
   }
 }
