@@ -61,6 +61,8 @@ internal static partial class Smoke
             else if (args is ["--check-definition", var definition]) CheckDefinition(definition, null);
             else if (args is ["--check-definition", var definition2, var prefix]) CheckDefinition(definition2, prefix);
             else if (args.Contains("--agent")) Agent();
+            else if (args.Contains("--ros")) RosLive();
+            else if (args is ["--ros-example", var rosExample]) RosExample(rosExample);
             else
             {
                 InstallChecks();
