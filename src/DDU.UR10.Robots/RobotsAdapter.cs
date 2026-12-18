@@ -65,6 +65,8 @@ public static partial class RobotsAdapter
         GH_Tool t => t.Value,
         GH_Speed s => s.Value,
         GH_Zone z => z.Value,
+        GH_Target t => t.Value,
+        GH_Program p => p.Value,
         GH_ObjectWrapper w => Unwrap(w.Value),
         _ => value,
     };

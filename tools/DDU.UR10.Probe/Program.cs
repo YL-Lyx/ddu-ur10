@@ -12,11 +12,13 @@ using DDU.UR10.Probe;
 //   DDU.UR10.Probe teleop-link <robot-ip> [s]   what UR Teleop real mode sees before program startup (state + read-only preflight)
 //   DDU.UR10.Probe ros-env                      the DDU-UR10-ROS2 environment: WSL, distro, version (changes nothing)
 //   DDU.UR10.Probe ros [ws-uri] [seconds]       rosbridge: /joint_states rate, /compute_fk vs the plugin's FK, round trips
+//   DDU.UR10.Probe ros-moveit                   the ROS components' MoveIt calls (IK, check, scene, plan) on the sim profile
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
 string mode = args.Length > 0 ? args[0] : "";
 if (mode == "ros-env") return DDU.UR10.Probe.RosProbe.Env();
+if (mode == "ros-moveit") return DDU.UR10.Probe.RosMoveItProbe.Run();
 if (mode == "ros")
 {
     var uri = args.Length > 1 ? new Uri(args[1]) : DDU.UR10.Core.Ros.RosEnvironment.SimUri;

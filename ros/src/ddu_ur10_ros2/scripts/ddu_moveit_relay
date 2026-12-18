@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""DDU MoveIt relay: MoveIt's asking services for the DDU UR10 Grasshopper plugin, over two topics.
+
+rosbridge (2.7) creates a new service client for every call_service and destroys it afterwards, so every call waits
+for DDS discovery: 8 ms to several hundred ms, and more the longer the session runs. This node keeps one client per
+service and takes the requests on a topic instead, which rosbridge sets up once per connection:
+
+  /ddu/moveit/request   std_msgs/msg/String   {"id": "...", "service": "/compute_ik", "args": {...}}
+                                              {"id": "...", "service": "/check_state_validity", "batch": [{...}, ...]}
+                                              {"id": "...", "service": "ping"}
+  /ddu/moveit/response  std_msgs/msg/String   {"id": "...", "result": true, "values": {...} or [{...}, ...]}
+                                              {"id": "...", "result": false, "error": "..."}
+
+Requests and answers use rosbridge's own JSON form of the messages, so a client can send the same "args" it would send
+with call_service. Only MoveIt's asking services are relayed (FK, IK, state check, planning, the planning scene and the
+planner list): nothing here can run a trajectory or move a robot.
+
+Answers are published reliable and transient-local, so rosbridge subscribes reliably (its default for a topic whose
+publishers are all transient-local); a client that subscribes late may get a few old answers, which it ignores by id.
+"""
+import collections
+import json
+import threading
+import time
+
+import rclpy
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rosbridge_library.internal import message_conversion, ros_loader
+from std_msgs.msg import String
+
+SERVICES = {
+    "/compute_fk": "moveit_msgs/srv/GetPositionFK",
+    "/compute_ik": "moveit_msgs/srv/GetPositionIK",
+    "/check_state_validity": "moveit_msgs/srv/GetStateValidity",
+    "/plan_kinematic_path": "moveit_msgs/srv/GetMotionPlan",
+    "/apply_planning_scene": "moveit_msgs/srv/ApplyPlanningScene",
+    "/query_planner_interface": "moveit_msgs/srv/QueryPlannerInterfaces",
+}
+REQUEST_TOPIC = "/ddu/moveit/request"
+RESPONSE_TOPIC = "/ddu/moveit/response"
+MAX_BATCH = 20000
+# Requests in flight at once, over all batches and services. move_group answers one after another; a few in flight
+# hide the round trip. More than its request queue holds (depth 10 by default) would be dropped and never answered.
+IN_FLIGHT = 6
+# Answers slower than this are logged (time from the request's arrival to the answer's publication).
+SLOW_SECONDS = 0.5
+
+
+class Relay(Node):
+    def __init__(self):
+        super().__init__("ddu_moveit_relay")
+        self._relayed = {}
+        for name, typ in SERVICES.items():
+            cls = ros_loader.get_service_class(typ)
+            self._relayed[name] = (typ, self.create_client(cls, name))
+        answers = QoSProfile(depth=32, history=HistoryPolicy.KEEP_LAST,
+                             reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        requests = QoSProfile(depth=100, history=HistoryPolicy.KEEP_LAST,
+                              reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE)
+        self._answer_pub = self.create_publisher(String, RESPONSE_TOPIC, answers)
+        self._answer_lock = threading.Lock()
+        self._queue = collections.deque()   # (batch, index) not sent yet, in arrival order
+        self._in_flight = 0
+        self._queue_lock = threading.Lock()
+        self.create_subscription(String, REQUEST_TOPIC, self._on_request, requests)
+        self.get_logger().info(f"relaying {', '.join(SERVICES)} on {REQUEST_TOPIC} -> {RESPONSE_TOPIC}")
+
+    def _reply(self, rid, **fields):
+        msg = String()
+        msg.data = json.dumps({"id": rid, **fields}, separators=(",", ":"))
+        with self._answer_lock:
+            self._answer_pub.publish(msg)
+
+    def _fail(self, rid, error):
+        self._reply(rid, result=False, error=error)
+
+    def _on_request(self, msg):
+        try:
+            op = json.loads(msg.data)
+        except ValueError as e:
+            self.get_logger().warning(f"not JSON: {e}")
+            return
+        if not isinstance(op, dict):
+            return
+        rid = op.get("id")
+        if not isinstance(rid, str) or not rid:
+            return
+        service = op.get("service")
+        if service == "ping":
+            ready = [name for name, (_, client) in self._relayed.items() if client.service_is_ready()]
+            self._reply(rid, result=True, values={"services": ready})
+            return
+        if service not in self._relayed:
+            self._fail(rid, f"{service} is not relayed (only {', '.join(SERVICES)})")
+            return
+        typ, client = self._relayed[service]
+        if not client.service_is_ready():
+            self._fail(rid, f"{service} is not available (is move_group running?)")
+            return
+        batch = op.get("batch")
+        many = batch is not None
+        items = batch if many else [op.get("args") or {}]
+        if not isinstance(items, list) or not all(isinstance(a, dict) for a in items):
+            self._fail(rid, "args must be an object, batch a list of objects")
+            return
+        if len(items) == 0 or len(items) > MAX_BATCH:
+            self._fail(rid, f"a batch has 1 to {MAX_BATCH} requests")
+            return
+        try:
+            requests = []
+            for args in items:
+                inst = ros_loader.get_service_request_instance(typ)
+                message_conversion.populate_instance(args, inst)
+                requests.append(inst)
+        except Exception as e:  # rosbridge's conversion errors have no common base class
+            self._fail(rid, f"invalid {typ} request: {e}")
+            return
+        batch = _Batch(self, rid, service, client, requests, many)
+        with self._queue_lock:
+            self._queue.extend((batch, i) for i in range(len(requests)))
+        self._pump()
+
+    def _pump(self):
+        """Sends queued requests while fewer than IN_FLIGHT are out."""
+        while True:
+            with self._queue_lock:
+                if self._in_flight >= IN_FLIGHT or not self._queue:
+                    return
+                batch, i = self._queue.popleft()
+                if batch.failed:
+                    continue
+                self._in_flight += 1
+            future = batch.client.call_async(batch.requests[i])
+            future.add_done_callback(lambda f, b=batch, i=i: self._answered(b, i, f))
+
+    def _answered(self, batch, i, future):
+        with self._queue_lock:
+            self._in_flight -= 1
+        batch.finished(i, future)
+        self._pump()
+
+
+class _Batch:
+    """One request message: its service requests, answered once with every answer in order (or the first error)."""
+
+    def __init__(self, relay, rid, service, client, requests, many):
+        self.relay, self.rid, self.service, self.client, self.requests, self.many = relay, rid, service, client, requests, many
+        self.failed = False
+        self._started = time.monotonic()
+        self._answers = [None] * len(requests)
+        self._left = len(requests)
+
+    def finished(self, i, future):
+        if self.failed:
+            return
+        try:
+            self._answers[i] = message_conversion.extract_values(future.result())
+        except Exception as e:
+            self.failed = True
+            self.relay._fail(self.rid, f"{type(e).__name__}: {e}")
+            return
+        self._left -= 1
+        if self._left > 0:
+            return
+        self.relay._reply(self.rid, result=True, values=self._answers if self.many else self._answers[0])
+        seconds = time.monotonic() - self._started
+        if seconds > SLOW_SECONDS:
+            self.relay.get_logger().info(
+                f"{self.service} ({len(self.requests)} request(s), id {self.rid}): answered after {seconds * 1000:.0f} ms")
+
+
+def main():
+    rclpy.init()
+    node = Relay()
+    # One thread: no callback here waits (requests go out with call_async, answers come back as future callbacks),
+    # and rclpy's multi-threaded executor adds several ms to every message.
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

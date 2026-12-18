@@ -230,7 +230,7 @@ public sealed class RosbridgeTests
 /// </summary>
 sealed class FakeRosbridge : IAsyncDisposable
 {
-    readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    readonly TcpListener _listener;
     readonly Func<JsonObject, IEnumerable<JsonObject>> _respond;
     readonly ConcurrentQueue<JsonObject> _received = new();
     readonly CancellationTokenSource _cts = new();
@@ -240,8 +240,9 @@ sealed class FakeRosbridge : IAsyncDisposable
     volatile TcpClient? _tcp;
     int _connections;
 
-    public FakeRosbridge(Func<JsonObject, IEnumerable<JsonObject>>? respond = null)
+    public FakeRosbridge(Func<JsonObject, IEnumerable<JsonObject>>? respond = null, int port = 0)
     {
+        _listener = new TcpListener(IPAddress.Loopback, port);
         _respond = respond ?? (_ => []);
         _listener.Start();
         Uri = new Uri($"ws://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
@@ -252,6 +253,9 @@ sealed class FakeRosbridge : IAsyncDisposable
     public int Connections => Volatile.Read(ref _connections);
 
     public int Count(string op) => _received.Count(o => (string?)o["op"] == op);
+
+    /// <summary>Every op received so far.</summary>
+    public JsonObject[] Received => [.. _received];
 
     public async Task<JsonObject> WaitForOpAsync(string op, int timeoutMs = 3000)
     {
@@ -285,7 +289,8 @@ sealed class FakeRosbridge : IAsyncDisposable
                 var tcp = await _listener.AcceptTcpClientAsync(_cts.Token);
                 _tcp = tcp;
                 var stream = tcp.GetStream();
-                await HandshakeAsync(stream);
+                try { await HandshakeAsync(stream); }
+                catch (IOException) { tcp.Dispose(); continue; }   // a bare TCP probe (port check), as a real bridge allows
                 var ws = WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true });
                 _ws = ws;
                 Interlocked.Increment(ref _connections);

@@ -134,11 +134,11 @@ public static class RosGeometry
     }
 }
 
-/// <summary>Requests to MoveIt's move_group services (moveit_msgs), built as rosbridge JSON.</summary>
+/// <summary>The first compute_fk request, kept for the probe and its test; components use <see cref="MoveIt"/>.</summary>
 public static class MoveItRequests
 {
-    public const string ComputeFk = "/compute_fk";
-    public const string ComputeFkType = "moveit_msgs/srv/GetPositionFK";
+    public const string ComputeFk = MoveIt.ComputeFk;
+    public const string ComputeFkType = MoveIt.ComputeFkType;
 
     /// <summary>
     /// moveit_msgs/srv/GetPositionFK: poses of <paramref name="links"/> in <paramref name="frameId"/> for the given

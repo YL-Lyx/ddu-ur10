@@ -19,7 +19,7 @@ public sealed class RosException(string message, Exception? inner = null) : Exce
 /// (store the newest value, never touch Rhino or Grasshopper there).</item>
 /// <item>Sends are serialised (a WebSocket allows one send at a time).</item>
 /// <item>Service calls are matched to their responses by id, so several can be in flight.</item>
-/// <item>Subscriptions survive a reconnect: <see cref="ConnectAsync"/> sends them again.</item>
+/// <item>Subscriptions and advertised topics survive a reconnect: <see cref="ConnectAsync"/> sends them again.</item>
 /// </list>
 /// Protocol: github.com/RobotWebTools/rosbridge_suite, ROSBRIDGE_PROTOCOL.md.
 /// </summary>
@@ -31,6 +31,7 @@ public sealed class RosbridgeClient : IDisposable
     readonly SemaphoreSlim _sendLock = new(1, 1);
     readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _calls = new();
     readonly ConcurrentDictionary<string, RosSubscription> _subscriptions = new();
+    readonly ConcurrentDictionary<string, string> _advertised = new();
     readonly object _stateLock = new();
     ClientWebSocket? _socket;
     CancellationTokenSource? _receiveCts;
@@ -86,6 +87,7 @@ public sealed class RosbridgeClient : IDisposable
         _receiveLoop = Task.Run(() => ReceiveLoopAsync(socket, _receiveCts.Token));
         // Subscriptions made while Connecting are sent here; from Connected on, Subscribe sends its own.
         foreach (var s in _subscriptions.Values) await SendAsync(s.SubscribeOp(), ct).ConfigureAwait(false);
+        foreach (var (topic, type) in _advertised) await SendAsync(AdvertiseOp(topic, type), ct).ConfigureAwait(false);
         SetState(RosConnectionState.Connected);
     }
 
@@ -107,6 +109,26 @@ public sealed class RosbridgeClient : IDisposable
     {
         if (_subscriptions.TryRemove(s.Id, out _) && State == RosConnectionState.Connected)
             _ = SendQuietlyAsync(new JsonObject { ["op"] = "unsubscribe", ["id"] = s.Id, ["topic"] = s.Topic });
+    }
+
+    /// <summary>Advertises a topic so that <see cref="PublishAsync"/> can publish on it; sent again after a reconnect.
+    /// <paramref name="type"/>: e.g. "std_msgs/msg/String".</summary>
+    public void Advertise(string topic, string type)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _advertised[topic] = type;
+        if (State == RosConnectionState.Connected) _ = SendQuietlyAsync(AdvertiseOp(topic, type));
+    }
+
+    static JsonObject AdvertiseOp(string topic, string type) =>
+        new() { ["op"] = "advertise", ["id"] = "advertise:" + topic, ["topic"] = topic, ["type"] = type };
+
+    /// <summary>Publishes one message on a topic advertised with <see cref="Advertise"/>. Throws
+    /// <see cref="RosException"/> when the connection is lost.</summary>
+    public Task PublishAsync(string topic, JsonObject msg, CancellationToken ct = default)
+    {
+        if (!_advertised.ContainsKey(topic)) throw new InvalidOperationException(topic + " is not advertised");
+        return SendAsync(new JsonObject { ["op"] = "publish", ["topic"] = topic, ["msg"] = msg }, ct);
     }
 
     /// <summary>

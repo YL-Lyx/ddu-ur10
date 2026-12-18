@@ -34,6 +34,9 @@ public sealed class RobotsBridge
     internal readonly Func<object, Plane> BaseOf;
     internal readonly Func<object?, (string Name, Plane Tcp)> ToolInfo;
     internal readonly Func<object, IGH_Goo, bool, (Plane Tcp, Mesh[] Meshes)> SolvePose;
+    internal readonly Func<object?, double[]?> JointsOf;
+    internal readonly Func<object?, (Plane Plane, object? Tool)?> CartesianOf;
+    internal readonly Func<object, double, double[][]> SampleProgram;
 
     RobotsBridge(Type adapter, string version, Func<string, Plane, Mesh?, double, Point3d?, IGH_Goo> makeTool,
         Func<double[], object?, object?, object?, IGH_Goo> makeJointTarget,
@@ -49,6 +52,9 @@ public sealed class RobotsBridge
         BaseOf = Bind<Func<object, Plane>>("BaseOf");
         ToolInfo = Bind<Func<object?, (string, Plane)>>("ToolInfo");
         SolvePose = Bind<Func<object, IGH_Goo, bool, (Plane, Mesh[])>>("SolvePose");
+        JointsOf = Bind<Func<object?, double[]?>>("JointsOf");
+        CartesianOf = Bind<Func<object?, (Plane, object?)?>>("CartesianOf");
+        SampleProgram = Bind<Func<object, double, double[][]>>("SampleProgram");
         RobotsVersion = version;
         this.makeTool = makeTool;
         this.makeJointTarget = makeJointTarget;

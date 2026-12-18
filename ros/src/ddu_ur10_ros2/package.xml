@@ -3,7 +3,7 @@
 <package format="3">
   <name>ddu_ur10_ros2</name>
   <version>0.1.0</version>
-  <description>Launch files of the DDU-UR10-ROS2 environment: what the DDU UR10 Grasshopper plugin starts and connects to.</description>
+  <description>Launch files of the DDU-UR10-ROS2 environment (what the DDU UR10 Grasshopper plugin starts and connects to) and the DDU MoveIt relay.</description>
   <maintainer email="YL-Lyx@users.noreply.github.com">Yuxi Liu</maintainer>
   <license>AGPL-3.0-only</license>
 
@@ -14,7 +14,11 @@
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>launch_xml</exec_depend>
+  <exec_depend>moveit_msgs</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>rosbridge_library</exec_depend>
   <exec_depend>rosbridge_server</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

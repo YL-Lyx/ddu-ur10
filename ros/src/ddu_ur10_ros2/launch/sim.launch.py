@@ -9,11 +9,14 @@ Parts:
   ddu_ur10_bringup/sim.launch.py           ur_robot_driver with mock hardware: /joint_states, controllers
   ddu_ur10_moveit_config/moveit.launch.py  move_group: /compute_ik, /compute_fk, /plan_kinematic_path, ...
   rosbridge_server (WebSocket, JSON)       what the plugin connects to: ws://127.0.0.1:<port>
+  ddu_moveit_relay                         MoveIt's asking services over two topics, with clients kept open
+                                           (rosbridge makes a new one per call); see scripts/ddu_moveit_relay
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import AnyLaunchDescriptionSource, PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -36,6 +39,7 @@ def generate_launch_description():
         ),
         launch_arguments={"port": LaunchConfiguration("port"), "address": LaunchConfiguration("address")}.items(),
     )
+    relay = Node(package="ddu_ur10_ros2", executable="ddu_moveit_relay", output="screen")
     return LaunchDescription(
         [
             DeclareLaunchArgument("port", default_value="9090", description="rosbridge WebSocket port"),
@@ -45,5 +49,6 @@ def generate_launch_description():
             robot,
             moveit,
             bridge,
+            relay,
         ]
     )
