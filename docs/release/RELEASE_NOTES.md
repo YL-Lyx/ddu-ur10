@@ -1,4 +1,8 @@
-# DDU-UR10 0.3.0 and DDU-UR10-Vision 0.2.0 – release notes (draft, not published)
+# Mac release on 19 December 2026 – DDU-UR10 0.3.0 and DDU-UR10-Vision 0.2.0
+
+These versions are available on Yak for macOS. Windows remains on DDU-UR10 0.2.0 and DDU-UR10-Vision 0.1.0.
+In Rhino's PackageManager, install Robots 2.4.6 and DDU-UR10. For camera calibration and vision models,
+also install DDU-UR10-Vision (macOS 13.4 or newer). Quit Rhino with Cmd+Q, then reopen it and start Grasshopper.
 
 **New: Rhino 8 for Mac** (8.31 or later, Apple and Intel processors). Every component is there; definitions and component
 identities are the same on both systems. Install it as on Windows: [INSTALL.md](INSTALL.md).
@@ -9,7 +13,7 @@ On a Mac:
 - DDU-UR10-Vision runs all models on the processor, not on the graphics chip. On GitHub's small virtual Macs one picture
   took about 1 to 2 s for Detect Objects, 8 to 14 s for a text search and 6 to 49 s for a depth picture.
 
-**Windows**
+**Pending Windows changes**
 - Search by text (OWLv2) now also works on PCs without a usable DirectX 12 graphics card. It failed to open there before.
 - The plugin works with DDU-UR10-Vision 0.1.0 as well; only the text search fix needs 0.2.0.
 

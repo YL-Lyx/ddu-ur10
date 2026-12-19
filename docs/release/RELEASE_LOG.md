@@ -2,6 +2,21 @@
 
 Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evidence\…` (private, not distributed).
 
+## 2026-12-19 – Mac published on Yak
+
+The Mac files from the candidate below are live. Windows distributions remain unchanged.
+Both staging and production downloads matched the two SHA-256 values in GATE_C_2026-12-19_MAC.md.
+Evidence is in the 0.3.0-mac/mac-publish directory. The first production Vision upload returned HTTP 500.
+After a version lookup returned 404, a retry succeeded. The release script now checks the exact distribution
+in the version API because a CLI search immediately after upload can miss or misidentify an indexed version.
+
+- [Core on Yak](https://yak.rhino3d.com/versions/DDU-UR10/0.3.0)
+- [Vision on Yak](https://yak.rhino3d.com/versions/DDU-UR10-Vision/0.2.0)
+- [Test server installs](https://github.com/YL-Lyx/ddu-ur10/actions/runs/50504337246)
+- [Production installs and tests](https://github.com/YL-Lyx/ddu-ur10/actions/runs/50504921419)
+
+R26 remains open for licensed Rhino, interactive Grasshopper and hardware checks.
+
 ## Candidate – 2026-12-19: DDU-UR10 0.3.0 and DDU-UR10-Vision 0.2.0, Rhino 8 for Windows and Mac (from 133c2aa)
 
 Not published, not merged: both need the owner's word. The Mac files are the ones built and tested by
