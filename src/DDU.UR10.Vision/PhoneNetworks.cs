@@ -8,8 +8,8 @@ namespace DDU.UR10.Vision;
 public sealed record PhoneAddress(IPAddress Address, string Adapter, string Kind);
 
 /// <summary>
-/// Chooses the adapters the phone page is offered on: Wi-Fi (including the Windows Mobile Hotspot),
-/// Bluetooth and USB tethering. Chosen by adapter type and description, not by name, because adapter
+/// Chooses the adapters the phone page is offered on: Wi-Fi (including the Windows Mobile Hotspot and
+/// Internet Sharing on a Mac), Bluetooth and USB tethering. Chosen by adapter type and description, not by name, because adapter
 /// names are localized. Wired Ethernet is never used: on the robot PC it is the robot network.
 /// </summary>
 public static class PhoneNetworks
@@ -27,10 +27,11 @@ public static class PhoneNetworks
             return result;
         }
 
+        var mac = OperatingSystem.IsMacOS() ? MacNetworks.Adapters() : null;
         foreach (var nic in adapters)
         {
             if (nic.OperationalStatus != OperationalStatus.Up) continue;
-            string? kind = KindOf(nic);
+            string? kind = mac is null ? KindOf(nic) : KindOnMac(nic.Name, mac.GetValueOrDefault(nic.Name));
             if (kind is null) continue;
             IPInterfaceProperties props;
             try
@@ -47,7 +48,20 @@ public static class PhoneNetworks
                 if (IsPrivate(u.Address)) result.Add(new PhoneAddress(u.Address, nic.Name, kind));
             }
         }
-        return result;
+        // Internet Sharing last: virtual machines use the same kind of adapter.
+        return result.OrderBy(a => a.Kind == Sharing).ToList();
+    }
+
+    const string Sharing = "Internet Sharing";
+
+    /// <summary>The same for macOS, from the adapter's name (en0), type and title in System Settings.</summary>
+    internal static string? KindOnMac(string name, (string? Type, string? Title) adapter)
+    {
+        string title = adapter.Title ?? "";
+        if (adapter.Type == "IEEE80211") return "Wi-Fi";
+        if (title.Contains("Bluetooth", StringComparison.OrdinalIgnoreCase)) return "Bluetooth";
+        if (title.Contains("iPhone", StringComparison.OrdinalIgnoreCase) || title.Contains("iPad", StringComparison.OrdinalIgnoreCase)) return "USB tethering";
+        return name.StartsWith("bridge1", StringComparison.Ordinal) && name.Length == 9 ? Sharing : null;   // bridge100, bridge101, ...
     }
 
     /// <summary>"Wi-Fi", "Bluetooth", "USB tethering", or null for adapters the phone is not offered on.</summary>

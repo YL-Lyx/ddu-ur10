@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
+using DDU.UR10.Core.Os;
 using DDU.UR10.Core.Teleop;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
@@ -20,7 +20,7 @@ public sealed class CellComponent : GH_Component
     public CellComponent()
         : base("UR Cell", "Cell",
             "Reads a robot cell file for UR Teleop: robot address, limits, home pose, surroundings, gripper. " +
-            "Files are in %APPDATA%\\DDU_UR10\\cells (right-click: open the folder, edit the file).",
+            "Files are in " + CellConfig.CellsFolderText + " (right-click: open the folder, edit the file).",
             DDU_UR10Info.Tab, "Teleoperation")
     {
     }
@@ -98,7 +98,7 @@ public sealed class CellComponent : GH_Component
         try
         {
             CellConfig.EnsureExamples();
-            Process.Start(new ProcessStartInfo(CellConfig.CellsFolder) { UseShellExecute = true });
+            OsShell.OpenFolder(CellConfig.CellsFolder);
         }
         catch (Exception e) { MessageBox.Show(e.Message, "UR Cell"); }
     }
@@ -107,7 +107,7 @@ public sealed class CellComponent : GH_Component
     {
         base.AppendAdditionalComponentMenuItems(menu);
         Menu_AppendItem(menu, "Open the cells folder", (_, _) => OpenCellsFolder());
-        Menu_AppendItem(menu, "Edit this cell file (Notepad)", (_, _) => EditFile());
+        Menu_AppendItem(menu, $"Edit this cell file ({OsShell.TextEditor})", (_, _) => EditFile());
         Menu_AppendItem(menu, "Restore the Ginger example…", (_, _) => RestoreGinger());
         Menu_AppendItem(menu, "Reload", (_, _) => ExpireSolution(true));
     }
@@ -119,8 +119,8 @@ public sealed class CellComponent : GH_Component
         try
         {
             var cell = CellConfig.LoadByName(name.Trim());
-            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{cell.FilePath}\"") { UseShellExecute = true });
-            MessageBox.Show("Save the file in Notepad, then right-click this component and choose Reload.\n\n" +
+            OsShell.EditText(cell.FilePath!);
+            MessageBox.Show($"Save the file in {OsShell.TextEditor}, then right-click this component and choose Reload.\n\n" +
                             "Changing limits or the robot address resets the confirmation for real mode only if you set " +
                             "\"confirmed_by_user\" to false.", "UR Cell");
         }

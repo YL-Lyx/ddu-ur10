@@ -21,17 +21,31 @@ public static class DualSenseIds
     public const ushort EdgePid = 0x0DF2;
 }
 
-[SupportedOSPlatform("windows")]
 public static class PadDevices
 {
     const string BluetoothHidService = "{00001124-0000-1000-8000-00805f9b34fb}";
 
     /// <summary>
     /// All connected DualSense and DualSense Edge game-pad interfaces, USB first. Only the exact product IDs are accepted, so
-    /// virtual pads (DS4Windows, DSX: 054C:05C4) and DualShock 4s are ignored. Opens each device without access rights
-    /// (attributes and capabilities only); never reads a feature report.
+    /// virtual pads (DS4Windows, DSX: 054C:05C4) and DualShock 4s are ignored. Reads attributes and capabilities only;
+    /// never reads a feature report.
     /// </summary>
-    public static List<PadDeviceInfo> Find()
+    public static List<PadDeviceInfo> Find() =>
+        (OperatingSystem.IsWindows() ? FindWindows() : OperatingSystem.IsMacOS() ? FindMac() : [])
+        .OrderBy(d => d.Transport).ToList();   // USB wins
+
+    [SupportedOSPlatform("macos")]
+    static List<PadDeviceInfo> FindMac() =>
+        MacHid.Devices(DualSenseIds.SonyVid)
+            .Where(d => d.ProductId is DualSenseIds.Pid or DualSenseIds.EdgePid && d.UsagePage == 0x01 && d.Usage == 0x05)
+            .Where(d => d.Transport == "USB" || d.Transport.StartsWith("Bluetooth", StringComparison.Ordinal))
+            .Select(d => new PadDeviceInfo(d.Path, (ushort)d.VendorId, (ushort)d.ProductId,
+                d.Transport == "USB" ? PadTransport.Usb : PadTransport.Bluetooth, d.ReportLength))
+            .ToList();
+
+    /// <summary>Opens each device without access rights (attributes and capabilities only).</summary>
+    [SupportedOSPlatform("windows")]
+    static List<PadDeviceInfo> FindWindows()
     {
         var found = new List<PadDeviceInfo>();
         foreach (string path in HidNative.HidInterfacePaths())
@@ -57,13 +71,13 @@ public static class PadDevices
             found.Add(new PadDeviceInfo(path, attributes.VendorId, attributes.ProductId,
                 bluetooth ? PadTransport.Bluetooth : PadTransport.Usb, caps.InputReportByteLength));
         }
-        return found.OrderBy(d => d.Transport).ToList();   // USB wins
+        return found;
     }
 
     /// <summary>True while Steam runs: it may switch the pad's Bluetooth mode and turn pad input into mouse/keyboard.</summary>
     public static bool SteamRunning()
     {
-        var p = Process.GetProcessesByName("steam");
+        var p = Process.GetProcessesByName(OperatingSystem.IsMacOS() ? "steam_osx" : "steam");
         foreach (var x in p) x.Dispose();
         return p.Length > 0;
     }

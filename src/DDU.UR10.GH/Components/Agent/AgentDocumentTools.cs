@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Text.Json;
 using DDU.UR10.Core.Agent;
+using DDU.UR10.Core.Os;
 using DDU.UR10.GH.Components.Teleop;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -330,7 +331,7 @@ internal static class AgentDocumentTools
             Name = "gh_delete",
             Group = "edit",
             Destructive = true,
-            Description = "Deletes objects from the Grasshopper document by id. One undo step (Ctrl+Z restores them).",
+            Description = "Deletes objects from the Grasshopper document by id. One undo step (" + OsShell.Shortcut("Z") + " restores them).",
             InputSchema = """{"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"}}},"required":["ids"]}""",
             Handler = (a, _) => Ui.Run(() =>
             {

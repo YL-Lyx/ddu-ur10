@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using DDU.UR10.Core.Gripper;
 using DDU.UR10.Core.Teleop;
 
@@ -58,26 +57,4 @@ internal static class RealLinks
     /// <summary>The real EGH via the TURCK. Throws with an English message when it cannot be made.</summary>
     public static IGripper CreateGripper(string turckIp, int ioLinkPort, double openWidthMm) =>
         RealGripperFactory.Create(turckIp, ioLinkPort, openWidthMm);
-}
-
-/// <summary>Keeps Windows from sleeping while a teleop session runs (pad input is not user activity).</summary>
-internal static class KeepAwake
-{
-    const uint EsContinuous = 0x80000000, EsSystemRequired = 0x00000001, EsDisplayRequired = 0x00000002;
-    static int count;
-
-    /// <summary>Call on the UI thread (the state belongs to the calling thread).</summary>
-    public static void Acquire()
-    {
-        if (count++ == 0) SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
-    }
-
-    public static void Release()
-    {
-        if (count == 0) return;
-        if (--count == 0) SetThreadExecutionState(EsContinuous);
-    }
-
-    [DllImport("kernel32.dll")]
-    static extern uint SetThreadExecutionState(uint flags);
 }

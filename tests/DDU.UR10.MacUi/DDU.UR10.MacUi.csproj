@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A small Mac app that opens the plugin's windows and menus and draws its components (see Program.cs). Needs a Mac, the
+       .NET workload "macos" and Rhino for Mac unpacked; no Rhino licence, because Rhino is not started. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0-macos</TargetFramework>
+    <RootNamespace>DDU.UR10.MacUi</RootNamespace>
+    <ApplicationId>org.ddu.ur10.macui</ApplicationId>
+    <ApplicationTitle>DDU.UR10.MacUi</ApplicationTitle>
+    <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
+    <LinkMode>None</LinkMode>
+    <EnableCodeSigning>false</EnableCodeSigning>
+    <ValidateXcodeVersion>false</ValidateXcodeVersion>
+    <CustomResourceTypesSupport>true</CustomResourceTypesSupport>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

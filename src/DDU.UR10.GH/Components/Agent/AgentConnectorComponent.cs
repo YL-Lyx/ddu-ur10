@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using System.Windows.Forms;
 using DDU.UR10.Core.Agent;
+using DDU.UR10.Core.Os;
 using DDU.UR10.GH.Components.Teleop;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
@@ -44,9 +45,9 @@ public sealed class AgentConnectorComponent : GH_Component
 
     public AgentConnectorComponent()
         : base("Agent Connector", "Agent",
-            "Lets an AI agent in Claude or Codex use Rhino, this Grasshopper document and the robot, on this PC only. " +
+            "Lets an AI agent in Claude or Codex use Rhino, this Grasshopper document and the robot, on this computer only. " +
             "Right-click > Connect Claude Desktop, Codex or Claude Code (once). Access sets what the agent may do. " +
-            "Ctrl+E (Disable) switches it off.",
+            OsShell.Shortcut("E") + " (Disable) switches it off.",
             DDU_UR10Info.Tab, "Agent")
     {
     }
@@ -59,7 +60,7 @@ public sealed class AgentConnectorComponent : GH_Component
     {
         p.AddTextParameter("Access", "Access",
             "Read: the agent looks at Rhino, Grasshopper and the robot. Edit: it may also change this Grasshopper document " +
-            "(Ctrl+Z undoes). Robot (confirm): it may also move the robot; you approve every move in Rhino. Robot (direct): " +
+            "(" + OsShell.Shortcut("Z") + " undoes). Robot (confirm): it may also move the robot; you approve every move in Rhino. Robot (direct): " +
             "moves run at once (asked once, until Rhino closes). Cell limits, speed cap and the controller stop always apply.",
             GH_ParamAccess.item, "Read");
         p.AddGenericParameter("Session", "Session",
@@ -234,7 +235,7 @@ public sealed class AgentConnectorComponent : GH_Component
         string access = Effective switch
         {
             AccessLevel.Read => "Read: looks at Rhino, Grasshopper and the robot",
-            AccessLevel.Edit => "Edit: may also change this Grasshopper document (Ctrl+Z undoes)",
+            AccessLevel.Edit => $"Edit: may also change this Grasshopper document ({OsShell.Shortcut("Z")} undoes)",
             AccessLevel.RobotConfirm => "Robot (confirm): may also move the robot; you approve each move",
             _ => "Robot (direct): may also move the robot without asking",
         };
@@ -248,7 +249,7 @@ public sealed class AgentConnectorComponent : GH_Component
         McpCall? last;
         lock (logGate) last = calls.Count > 0 ? calls[^1] : null;
         if (last is not null) sb.AppendLine(Args.Inv($"Last call: {last.Utc.ToLocalTime():HH:mm:ss} {last.Tool}: {OneLine(last.Summary)}"));
-        sb.Append("Off: Ctrl+E (Disable).");
+        sb.Append("Off: " + OsShell.Shortcut("E") + " (Disable).");
         return sb.ToString();
     }
 
@@ -387,15 +388,11 @@ public sealed class AgentConnectorComponent : GH_Component
         Menu_AppendSeparator(menu);
         Menu_AppendItem(menu, "Manual setup (copy)", (_, _) => AgentConnect.Manual());
         Menu_AppendItem(menu, "New token", (_, _) => AgentService.RenewToken());
-        Menu_AppendItem(menu, "Open the agent folder", (_, _) =>
-        {
-            Directory.CreateDirectory(AgentConnectorFile.Folder);
-            Process.Start("explorer.exe", AgentConnectorFile.Folder);
-        });
+        Menu_AppendItem(menu, "Open the agent folder", (_, _) => OsShell.OpenFolder(AgentConnectorFile.Folder));
     }
 }
 
-/// <summary>Connects Claude Desktop, Codex and Claude Code once per PC; each step says what it changes first.</summary>
+/// <summary>Connects Claude Desktop, Codex and Claude Code once per computer; each step says what it changes first.</summary>
 internal static class AgentConnect
 {
     internal static string PluginFolder => Path.GetDirectoryName(typeof(AgentConnect).Assembly.Location) ?? "";
@@ -409,11 +406,28 @@ internal static class AgentConnect
     {
         string? relay = AgentSetup.InstallRelay(PluginFolder);
         if (relay is null)
-            MessageBox.Show("The relay (" + AgentSetup.RelayExe + ") is missing next to the plugin. Reinstall the DDU-UR10 package.",
+            MessageBox.Show("The relay (DDU.UR10.AgentRelay) is missing next to the plugin. Reinstall the DDU-UR10 package.",
                 "Agent Connector", MessageBoxButtons.OK, MessageBoxIcon.Error);
         return relay;
     }
 
+    /// <summary>Hands the extension to Claude; false when no program takes .mcpb files.</summary>
+    static bool OpenInClaude(string file)
+    {
+        try
+        {
+            if (!OperatingSystem.IsWindows()) return OsShell.OpenOnMac(file);
+            if (!Opens(".mcpb")) return false;
+            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     static bool Opens(string extension)
     {
         try
@@ -439,25 +453,20 @@ internal static class AgentConnect
             MessageBox.Show("Could not build the Claude extension: " + e.Message, "Agent Connector", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
-        if (Opens(".mcpb"))
+        if (OpenInClaude(McpbPath))
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo(McpbPath) { UseShellExecute = true });
-                RhinoApp.WriteLine("Agent Connector: Claude opens the extension. Click Install there.");
-                return;
-            }
-            catch (Exception)
-            {
-                // fall through to the manual way
-            }
+            RhinoApp.WriteLine("Agent Connector: Claude opens the extension. Click Install there.");
+            return;
         }
         try { Clipboard.SetText(McpbPath); } catch (Exception) { }
-        Process.Start("explorer.exe", $"/select,\"{McpbPath}\"");
+        OsShell.ShowFile(McpbPath);
         MessageBox.Show(
-            "The Claude extension is ready (selected in the Explorer window; its path is on the clipboard).\n\n" +
-            "In Claude Desktop: Settings > Extensions > Advanced settings > Install Extension…\n" +
-            "Paste the path (Ctrl+V) and confirm, or drag the file onto Claude's Extensions page.\n\n" +
+            (OperatingSystem.IsMacOS()
+                ? "The Claude extension is ready (selected in the Finder window).\n\n" +
+                  "In Claude Desktop: Settings > Extensions. Drag the file from the Finder window onto that page.\n\n"
+                : "The Claude extension is ready (selected in the Explorer window; its path is on the clipboard).\n\n" +
+                  "In Claude Desktop: Settings > Extensions > Advanced settings > Install Extension…\n" +
+                  "Paste the path (Ctrl+V) and confirm, or drag the file onto Claude's Extensions page.\n\n") +
             "Then ask Claude about Rhino or the robot.",
             "Agent Connector: Connect Claude Desktop", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
@@ -493,24 +502,15 @@ internal static class AgentConnect
         }
     }
 
-    static string? FindClaudeCli()
-    {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var candidates = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
-            .SelectMany(d => new[] { Path.Combine(d.Trim(), "claude.exe"), Path.Combine(d.Trim(), "claude.cmd") })
-            .Prepend(Path.Combine(home, ".local", "bin", "claude.exe"));
-        return candidates.FirstOrDefault(File.Exists);
-    }
-
     /// <summary>Runs "claude mcp add" (user scope) after showing the command; without the CLI, copies the command.</summary>
     public static void ClaudeCode()
     {
         if (Relay() is not { } relay) return;
         string command = AgentSetup.ClaudeCodeCommand(relay);
-        if (FindClaudeCli() is not { } cli)
+        if (AgentSetup.FindClaudeCli() is not { } cli)
         {
             try { Clipboard.SetText(command); } catch (Exception) { }
-            MessageBox.Show("Claude Code was not found on this PC. The command is on the clipboard; run it in a terminal:\n\n" + command,
+            MessageBox.Show("Claude Code was not found on this computer. The command is on the clipboard; run it in a terminal:\n\n" + command,
                 "Agent Connector: Connect Claude Code", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -533,6 +533,8 @@ internal static class AgentConnect
         {
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
             foreach (var a in args) psi.ArgumentList.Add(a);
+            // Started from the Dock, Rhino has a short PATH; a Claude Code installed with npm needs node from here.
+            if (OperatingSystem.IsMacOS()) psi.Environment["PATH"] += ":/opt/homebrew/bin:/usr/local/bin";
             using var p = Process.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
@@ -552,13 +554,16 @@ internal static class AgentConnect
     /// <summary>All three setups as text, for other apps or for doing it by hand.</summary>
     public static void Manual()
     {
-        string relay = AgentSetup.InstallRelay(PluginFolder) ?? Path.Combine(PluginFolder, AgentSetup.RelayExe);
+        if (Relay() is not { } relay) return;
+        var (command, arguments) = AgentSetup.RelayCommand(relay);
+        string Json(string s) => System.Text.Json.JsonSerializer.Serialize(s);
+        string desktop = "\"command\": " + Json(command) + (arguments.Length == 0 ? "" : ", \"args\": [" + string.Join(", ", arguments.Select(Json)) + "]");
         string text =
             "DDU UR10 Agent Connector: manual setup\n\n" +
-            "Any MCP app (stdio): command\n  " + relay + "\n\n" +
+            "Any MCP app (stdio): command\n  " + string.Join(" ", arguments.Prepend(command)) + "\n\n" +
             "Claude Desktop (claude_desktop_config.json):\n" +
-            "{ \"mcpServers\": { \"ddu-ur10\": { \"command\": " + System.Text.Json.JsonSerializer.Serialize(relay) + " } } }\n\n" +
-            "Codex (%USERPROFILE%\\.codex\\config.toml):\n" + AgentSetup.CodexSection(relay) + "\n" +
+            "{ \"mcpServers\": { \"ddu-ur10\": { " + desktop + " } } }\n\n" +
+            "Codex (" + (OperatingSystem.IsMacOS() ? "~/.codex/config.toml" : "%USERPROFILE%\\.codex\\config.toml") + "):\n" + AgentSetup.CodexSection(relay) + "\n" +
             "Claude Code:\n  " + AgentSetup.ClaudeCodeCommand(relay) + "\n";
         try { Clipboard.SetText(text); } catch (Exception) { }
         MessageBox.Show(text + "\n(Copied to the clipboard.)", "Agent Connector: manual setup", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -637,11 +642,11 @@ internal static class AgentService
             // A solution that started before Ctrl+E may still be running on another thread (hosts without a UI thread,
             // such as headless Rhino.Inside, run tool calls and their solutions on server threads): it must not start
             // the server again after Disable.
-            if (c.SwitchedOff) return "Agent Connector: disabled (Ctrl+E). Enable it to start again.";
+            if (c.SwitchedOff) return $"Agent Connector: disabled ({OsShell.Shortcut("E")}). Enable it to start again.";
             if (owner is not null && !ReferenceEquals(owner, c))
             {
                 string where = owner.OnPingDocument()?.DisplayName ?? "another document";
-                return $"Another Agent Connector ({where}) already runs. Disable that one first (Ctrl+E).";
+                return $"Another Agent Connector ({where}) already runs. Disable that one first ({OsShell.Shortcut("E")}).";
             }
             var s = server ??= Build();
             if (!s.Running)

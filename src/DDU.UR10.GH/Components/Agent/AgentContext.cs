@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Text.Json;
 using System.Windows.Forms;
+using DDU.UR10.Core.Os;
 using DDU.UR10.GH.Components.Teleop;
 using Grasshopper.Kernel;
 using Rhino;
@@ -89,7 +90,7 @@ internal static class AgentApproval
             TopMost = true,
             ShowInTaskbar = true,
             ClientSize = new Size(520, 260),
-            Font = new Font("Segoe UI", 9.5f),
+            Font = new Font(OsShell.UiFont, 9.5f),
         };
         var label = new Label { Text = text, Location = new Point(16, 14), Size = new Size(488, 170) };
         var countdown = new Label { Location = new Point(16, 222), Size = new Size(250, 22), ForeColor = SystemColors.GrayText };

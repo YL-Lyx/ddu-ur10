@@ -12,6 +12,7 @@
     "DDU.UR10.AgentRelay.runtimeconfig.json",
     "DDU.UR10.AgentRelay.deps.json"
   ],
+  "windowsOnly": [ "DDU.UR10.AgentRelay.exe" ],
   "metadata": [
     "manifest.yml",
     "icon.png"
@@ -28,7 +29,7 @@
     "DDU.UR10.Vision.dll": [ "DDU.UR10.Vision.Web.phone.html", "DDU.UR10.Vision.Web.panel.html" ]
   },
   "hosts": {
-    "8": { "rhinoFolder": "Rhino 8", "packagesFolder": "8.0", "defaultFramework": "", "expectedTag": "rh8_\\d+-win" },
-    "9": { "rhinoFolder": "Rhino 9", "packagesFolder": "9.0", "defaultFramework": "net10.0-windows", "expectedTag": "rh9_\\d+-win" }
+    "8": { "rhinoFolder": "Rhino 8", "packagesFolder": "8.0", "defaultFramework": "", "expectedTag": "rh8_\\d+" },
+    "9": { "rhinoFolder": "Rhino 9", "packagesFolder": "9.0", "defaultFramework": "net10.0", "expectedTag": "rh9_\\d+" }
   }
 }

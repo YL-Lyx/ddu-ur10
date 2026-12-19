@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using DDU.UR10.Core.Os;
 
 namespace DDU.UR10.Vision.Imaging;
 
@@ -32,7 +33,7 @@ public static class Preview
         using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float line = Math.Max(2f, Math.Max(image.Width, image.Height) / 400f);
-        using var font = new Font("Segoe UI", Math.Max(9f, Math.Max(image.Width, image.Height) / 70f), FontStyle.Bold, GraphicsUnit.Pixel);
+        using var font = new Font(OsShell.UiFont, Math.Max(9f, Math.Max(image.Width, image.Height) / 70f), FontStyle.Bold, GraphicsUnit.Pixel);
         for (int i = 0; i < detections.Count; i++)
         {
             var d = detections[i];
@@ -117,7 +118,7 @@ public static class Preview
         }
         if (caption is not null)
         {
-            using var font = new Font("Segoe UI", Math.Max(10f, h / 60f), FontStyle.Bold, GraphicsUnit.Pixel);
+            using var font = new Font(OsShell.UiFont, Math.Max(10f, h / 60f), FontStyle.Bold, GraphicsUnit.Pixel);
             g.DrawString(caption, font, Brushes.White, 4, h - font.Height - 4);
         }
         return bmp;

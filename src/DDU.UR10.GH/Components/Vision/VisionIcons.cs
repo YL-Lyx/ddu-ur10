@@ -174,8 +174,7 @@ internal static class VisionIcons
             float inset = i * 2.5f;
             g.FillRectangle(b, 2f + inset, 3f + i * 4.5f, 14f - inset, 4.5f);
         }
-        using var arrow = new Pen(Blue, 2f) { CustomEndCap = new AdjustableArrowCap(3.5f, 3.5f) };
-        g.DrawLine(arrow, 20f, 3f, 20f, 21f);
+        Arrow(g, Blue, 2f, new PointF(20f, 3f), new PointF(20f, 21f), 3.5f);
     });
 
     /// <summary>Reconstruct Scene: a blue point cloud seen by two cameras.</summary>
@@ -211,13 +210,9 @@ internal static class VisionIcons
     {
         Cube(g, 5f, 10f, 10f);
         var o = new PointF(10f, 15f);
-        var cap = new AdjustableArrowCap(3f, 3f);
-        using var x = new Pen(Red, 1.8f) { CustomEndCap = cap };
-        using var y = new Pen(Color.FromArgb(40, 160, 60), 1.8f) { CustomEndCap = cap };
-        using var z = new Pen(Blue, 1.8f) { CustomEndCap = cap };
-        g.DrawLine(x, o, new PointF(22, 18));
-        g.DrawLine(y, o, new PointF(20, 5));
-        g.DrawLine(z, o, new PointF(10f, 1.5f));
+        Arrow(g, Red, 1.8f, o, new PointF(22, 18), 3f);
+        Arrow(g, Color.FromArgb(40, 160, 60), 1.8f, o, new PointF(20, 5), 3f);
+        Arrow(g, Blue, 1.8f, o, new PointF(10f, 1.5f), 3f);
     });
 
     /// <summary>Plan Grasp: two dark jaws around a gold block, a blue arrow down.</summary>
@@ -229,11 +224,24 @@ internal static class VisionIcons
         g.FillRectangle(dark, 4f, 7f, 16f, 3.5f);
         g.FillRectangle(dark, 4f, 10f, 3f, 10f);
         g.FillRectangle(dark, 17f, 10f, 3f, 10f);
-        using var arrow = new Pen(Blue, 2f) { CustomEndCap = new AdjustableArrowCap(3f, 3f) };
-        g.DrawLine(arrow, 12f, 0.5f, 12f, 6f);
+        Arrow(g, Blue, 2f, new PointF(12f, 0.5f), new PointF(12f, 6f), 3f);
     });
 
     // ---- Parts ----
+
+    /// <summary>A line with a filled arrow head <paramref name="head"/> pen widths long and wide. Drawn by hand: Rhino for
+    /// Mac has no AdjustableArrowCap.</summary>
+    static void Arrow(Graphics g, Color c, float width, PointF from, PointF to, float head)
+    {
+        float dx = to.X - from.X, dy = to.Y - from.Y, length = MathF.Sqrt(dx * dx + dy * dy), size = head * width;
+        dx /= length;
+        dy /= length;
+        var neck = new PointF(to.X - dx * size, to.Y - dy * size);
+        using var pen = new Pen(c, width);
+        g.DrawLine(pen, from, new PointF(neck.X + dx * width * 0.5f, neck.Y + dy * width * 0.5f));
+        using var fill = new SolidBrush(c);
+        g.FillPolygon(fill, [to, new PointF(neck.X - dy * size / 2, neck.Y + dx * size / 2), new PointF(neck.X + dy * size / 2, neck.Y - dx * size / 2)]);
+    }
 
     static void Dot(Graphics g, Color c, PointF p, float r)
     {

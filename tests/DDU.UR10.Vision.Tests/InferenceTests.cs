@@ -179,7 +179,7 @@ public static class InferenceTests
     }
 
     /// <summary>The picture turned by <paramref name="degrees"/> about its centre and shifted (bilinear, grey outside).</summary>
-    static RgbImage Turned(RgbImage src, double degrees, double tx, double ty)
+    internal static RgbImage Turned(RgbImage src, double degrees, double tx, double ty)
     {
         double a = degrees * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a), cx = src.Width / 2.0, cy = src.Height / 2.0;
         var o = new byte[src.Width * src.Height * 3];

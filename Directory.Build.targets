@@ -1,0 +1,24 @@
+<Project>
+  <!-- Windows Forms and System.Drawing for the assemblies that run inside Rhino (UsesWindowsForms=true).
+       They target plain net8.0, so one build runs on Windows and macOS: .NET supplies the two libraries on Windows,
+       Rhino supplies its own copies on macOS. Compiled against, never shipped.
+       PrivateAssets keeps the reference out of projects that use these assemblies (else NETSDK1136). -->
+  <ItemGroup Condition="'$(UsesWindowsForms)' == 'true' and '$(IsMac)' != 'true'">
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsesWindowsForms)' == 'true' and '$(IsMac)' == 'true'">
+    <Reference Include="System.Windows.Forms">
+      <HintPath>$(RhinoSystemDir)/System.Windows.Forms.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.Drawing.Common">
+      <HintPath>$(RhinoSystemDir)/System.Drawing.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <!-- The analyzer reports every drawing call as Windows-only; it does not know Rhino's macOS libraries.
+       tests/DDU.UR10.MacCheck compares the calls with those libraries instead. -->
+  <PropertyGroup Condition="'$(UsesWindowsForms)' == 'true'">
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+</Project>

@@ -14,7 +14,7 @@ description: >
 
 
   Requires Robots 2.x, installed separately from the Package Manager, and Rhino {{MIN_RHINO}} or later
-  on Windows. The vision model and calibration components also need the optional DDU-UR10-Vision
+  on Windows or Mac. The vision model and calibration components also need the optional DDU-UR10-Vision
   package (ONNX Runtime and OpenCV); models are downloaded inside Grasshopper. Made for DDU's own
   cells: it checks the robot model and asks before any real connection. Simulation and code generation only are verified for this release; real robot and
   gripper operation must be commissioned on site.

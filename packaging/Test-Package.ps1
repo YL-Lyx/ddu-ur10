@@ -40,9 +40,10 @@ Write-Host "Testing $Package"
 # ---------------------------------------------------------------- name, tag, hash
 $leaf = Split-Path $Package -Leaf
 $hostSpec = $spec.hosts.([string]$rec.rhinoMajor)
-$pattern = '^' + [regex]::Escape($spec.name) + '-' + [regex]::Escape($rec.version) + '-(' + $hostSpec.expectedTag + ')\.yak$'
+$platform = $rec.platform
+$pattern = '^' + [regex]::Escape($spec.name) + '-' + [regex]::Escape($rec.version) + '-(' + $hostSpec.expectedTag + "-$platform" + ')\.yak$'
 Check 'file-name' ($leaf -match $pattern) "$leaf ~ $pattern"
-Check 'tag-not-any' ($leaf -notmatch '-any(-any)?\.yak$') 'a Windows-only build must not be tagged any'
+Check 'tag-not-any' ($leaf -notmatch '-any(-any)?\.yak$') 'one package per system: never tagged any'
 $pkgHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Package).Hash.ToLowerInvariant()
 Check 'package-hash' ($pkgHash -eq $rec.package.sha256) "sha256 $pkgHash"
 
@@ -56,7 +57,7 @@ try {
         $entries[$e.FullName] = $ms.ToArray()
     }
 } finally { $zip.Dispose() }
-$expected = @($spec.binaries) + @($spec.metadata) + @($spec.legal | Where-Object { $rec.missingLegal -notcontains $_ })
+$expected = @($spec.binaries | Where-Object { $platform -eq 'win' -or $spec.windowsOnly -notcontains $_ }) + @($spec.metadata) + @($spec.legal | Where-Object { $rec.missingLegal -notcontains $_ })
 $names = @($entries.Keys)
 $unexpected = @($names | Where-Object { $expected -notcontains $_ })
 $missing = @($expected | Where-Object { $names -notcontains $_ })

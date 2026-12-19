@@ -111,6 +111,10 @@ public sealed class CellConfig
             ? test
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DDU_UR10", "cells");
 
+    /// <summary>The cells folder as users know it, for descriptions.</summary>
+    public static string CellsFolderText =>
+        OperatingSystem.IsMacOS() ? "~/Library/Application Support/DDU_UR10/cells" : @"%APPDATA%\DDU_UR10\cells";
+
     public string ToJson() => JsonSerializer.Serialize(this, Json);
 
     public static CellConfig FromJson(string json)

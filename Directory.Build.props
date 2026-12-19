@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Deterministic>true</Deterministic>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Company>DDU</Company>
     <Product>DDU UR10</Product>
     <Copyright>DDU</Copyright>
@@ -16,13 +16,29 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 
+    <IsMac Condition="$([MSBuild]::IsOSPlatform('OSX'))">true</IsMac>
+    <!-- For compiling on a Mac: Rhino's System.Drawing there is built for .NET 9. What ships is built on Windows for .NET 8. -->
+    <MacTargetFramework>net9.0</MacTargetFramework>
+
     <!-- Rhino 8, Grasshopper and Robots 2.x are referenced from the installed copies (Private=false, never shipped).
          Override these on the command line or in Directory.Build.props.user if Rhino is installed elsewhere. -->
+    <RhinoSystemDir Condition="'$(RhinoSystemDir)' == '' and '$(IsMac)' == 'true'">/Applications/Rhino 8.app/Contents/Frameworks/RhCore.framework/Versions/Current/Resources</RhinoSystemDir>
+    <GrasshopperDir Condition="'$(GrasshopperDir)' == '' and '$(IsMac)' == 'true'">$(RhinoSystemDir)/ManagedPlugIns/GrasshopperPlugin.rhp</GrasshopperDir>
+    <RobotsDir Condition="'$(RobotsDir)' == '' and '$(IsMac)' == 'true'">$(HOME)/Library/Application Support/McNeel/Rhinoceros/packages/8.0/Robots/2.4.6</RobotsDir>
     <RhinoSystemDir Condition="'$(RhinoSystemDir)' == ''">$(ProgramW6432)\Rhino 8\System</RhinoSystemDir>
     <GrasshopperDir Condition="'$(GrasshopperDir)' == ''">$(ProgramW6432)\Rhino 8\Plug-ins\Grasshopper</GrasshopperDir>
     <RobotsDir Condition="'$(RobotsDir)' == ''">$(APPDATA)\McNeel\Rhinoceros\packages\8.0\Robots\2.4.6</RobotsDir>
 
+    <!-- The two runtime adapters (DDU.UR10.Vision.Onnx, .OpenCv) are built for one system each: win or mac. Either can be
+         built on either system with -p:VisionPlatform=...; the folders are kept apart. -->
+    <VisionPlatform Condition="'$(VisionPlatform)' == '' and '$(IsMac)' == 'true'">mac</VisionPlatform>
+    <VisionPlatform Condition="'$(VisionPlatform)' == ''">win</VisionPlatform>
+    <IsVisionAdapter Condition="$(MSBuildProjectName.StartsWith('DDU.UR10.Vision.O'))">true</IsVisionAdapter>
+    <BaseIntermediateOutputPath Condition="'$(IsVisionAdapter)' == 'true' and '$(VisionPlatform)' == 'mac'">$(MSBuildThisFileDirectory)artifacts/obj-mac/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <VisionOutDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', 'artifacts', 'vision', '$(Configuration)'))</VisionOutDir>
+    <VisionOutDir Condition="'$(VisionPlatform)' == 'mac'">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', 'artifacts', 'vision-mac', '$(Configuration)'))</VisionOutDir>
+
     <!-- Everything that goes into the Yak package is built into one folder. -->
-    <PluginOutDir>$(MSBuildThisFileDirectory)artifacts\plugin\$(Configuration)\</PluginOutDir>
+    <PluginOutDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', 'artifacts', 'plugin', '$(Configuration)'))</PluginOutDir>
   </PropertyGroup>
 </Project>

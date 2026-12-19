@@ -1,10 +1,9 @@
-using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using DDU.UR10.TestKit;
+using DDU.UR10.Vision.Imaging;
 
 namespace DDU.UR10.Vision.Tests;
 
@@ -45,28 +44,57 @@ public static class FrameAnalysisTests
 {
     static byte[] Jpeg(int w, int h, bool blur)
     {
-        using var bmp = new Bitmap(w, h);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.Clear(Color.White);
-            for (int y = 0; y < h; y += 16)
-            for (int x = (y / 16) % 2 * 16; x < w; x += 32)
-                g.FillRectangle(Brushes.Black, x, y, 16, 16);
-        }
-        if (!blur) return FrameAnalysis.EncodeJpeg(bmp, 90);
-        using var small = new Bitmap(w / 8, h / 8);
-        using (var g = Graphics.FromImage(small))
-        {
-            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-            g.DrawImage(bmp, 0, 0, w / 8, h / 8);
-        }
-        using var big = new Bitmap(w, h);
-        using (var g = Graphics.FromImage(big))
-        {
-            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-            g.DrawImage(small, 0, 0, w, h);
-        }
-        return FrameAnalysis.EncodeJpeg(big, 90);
+        var image = Checks(w, h);
+        return ImageCodec.EncodeJpeg(blur ? image.Resize(w / 8, h / 8).Resize(w, h) : image, 90);
+    }
+
+    /// <summary>Black and white squares of 16 pixels.</summary>
+    static RgbImage Checks(int w, int h)
+    {
+        var rgb = new byte[w * h * 3];
+        for (int i = 0; i < rgb.Length; i++) rgb[i] = (i / 3 % w / 16 + i / 3 / w / 16) % 2 == 0 ? (byte)0 : (byte)255;
+        return new RgbImage(w, h, rgb);
+    }
+
+    [Test]
+    public static void PicturesKeepTheirColours()
+    {
+        // Four areas in colours that a swapped channel, a flipped picture or a colour conversion would change.
+        (byte, byte, byte)[] colours = [(200, 40, 30), (30, 160, 60), (40, 60, 190), (128, 128, 128)];
+        const int w = 64, h = 48;
+        var rgb = new byte[w * h * 3];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                (rgb[(y * w + x) * 3], rgb[(y * w + x) * 3 + 1], rgb[(y * w + x) * 3 + 2]) = colours[(y < h / 2 ? 0 : 2) + (x < w / 2 ? 0 : 1)];
+        var image = new RgbImage(w, h, rgb);
+
+        var png = ImageCodec.Decode(ImageCodec.EncodePng(image));
+        Assert.Equal((w, h), (png.Width, png.Height), "PNG size");
+        Assert.True(png.Rgb.AsSpan().SequenceEqual(rgb), "a PNG comes back unchanged");
+
+        var jpeg = ImageCodec.Decode(ImageCodec.EncodeJpeg(image, 95));
+        foreach (var (x, y) in new[] { (16, 12), (48, 12), (16, 36), (48, 36) })
+            for (int c = 0; c < 3; c++)
+                Assert.True(Math.Abs(jpeg.Rgb[(y * w + x) * 3 + c] - rgb[(y * w + x) * 3 + c]) <= 4,
+                    $"JPEG at {x}, {y}, channel {c}: {jpeg.Rgb[(y * w + x) * 3 + c]} instead of {rgb[(y * w + x) * 3 + c]}");
+    }
+
+    [Test]
+    public static void QualityMakesSmallerFiles()
+    {
+        var image = Checks(640, 480);
+        int low = ImageCodec.EncodeJpeg(image, 30).Length, high = ImageCodec.EncodeJpeg(image, 95).Length;
+        Assert.True(low < high, $"quality 30: {low} bytes, quality 95: {high} bytes");
+    }
+
+    [Test]
+    public static void ShrinksToTheLongSide()
+    {
+        var (jpeg, w, h) = FrameAnalysis.Shrink(Jpeg(1280, 720, false), 1280, 720, 640);
+        Assert.Equal((640, 360), (w, h), "size");
+        Assert.Equal((640, 360), FrameAnalysis.ReadJpegSize(jpeg), "size in the file");
+        var image = ImageCodec.Decode(jpeg);
+        Assert.True(image.Rgb[(4 * 640 + 4) * 3] < 40 && image.Rgb[(4 * 640 + 12) * 3] > 215, "the squares are in the same place");
     }
 
     [Test]
@@ -95,8 +123,11 @@ public static class FrameAnalysisTests
     }
 
     [Test]
-    public static void RejectsNonJpeg() =>
+    public static void RejectsNonJpeg()
+    {
         Assert.Throws<InvalidDataException>(() => FrameAnalysis.Analyze(Encoding.ASCII.GetBytes("GIF89a....")), "gif");
+        Assert.Throws<InvalidDataException>(() => FrameAnalysis.Analyze(ImageCodec.EncodePng(Checks(64, 64))), "png");
+    }
 }
 
 public static class NetworkTests
@@ -108,6 +139,24 @@ public static class NetworkTests
             Assert.True(PhoneNetworks.IsPrivate(IPAddress.Parse(a)), a);
         foreach (string a in new[] { "8.8.8.8", "172.32.0.1", "169.254.1.1", "127.0.0.1" })
             Assert.False(PhoneNetworks.IsPrivate(IPAddress.Parse(a)), a);
+    }
+
+    [Test]
+    public static void MacAdapters()
+    {
+        Assert.Equal("Wi-Fi", PhoneNetworks.KindOnMac("en0", ("IEEE80211", "Wi-Fi")));
+        Assert.Equal("USB tethering", PhoneNetworks.KindOnMac("en7", ("Ethernet", "iPhone USB")));
+        Assert.Equal("Bluetooth", PhoneNetworks.KindOnMac("en8", ("Ethernet", "Bluetooth PAN")));
+        Assert.Equal("Internet Sharing", PhoneNetworks.KindOnMac("bridge100", default));
+        Assert.Equal(null, PhoneNetworks.KindOnMac("bridge0", ("Bridge", "Thunderbolt Bridge")), "Thunderbolt");
+        Assert.Equal(null, PhoneNetworks.KindOnMac("en1", ("Ethernet", "USB 10/100/1000 LAN")), "wired: the robot's network");
+        Assert.Equal(null, PhoneNetworks.KindOnMac("utun3", default), "VPN");
+        foreach (var a in PhoneNetworks.Find()) Console.WriteLine($"    phones can use {a.Adapter} ({a.Kind})");
+        if (!OperatingSystem.IsMacOS()) return;
+        var adapters = MacNetworks.Adapters();
+        foreach (var (name, a) in adapters) Console.WriteLine($"    {name}: {a.Type}, \"{a.Title}\"");
+        Assert.True(adapters.ContainsKey("en0"), "the Mac lists its adapters");
+        Assert.True(adapters.Values.All(a => a.Type.Length > 0 && a.Title.Length > 0), "each with type and title");
     }
 
     [Test]
@@ -186,6 +235,44 @@ public static class CertificateTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>A phone's connection: TLS with the certificate the phone page uses, and data both ways.</summary>
+    [Test]
+    public static async Task PhonePageCertificateServesTls()
+    {
+        string dir = TempDir();
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        try
+        {
+            var context = new Certificates(dir).ContextFor(new[] { IPAddress.Parse("192.168.1.50") });
+            listener.Start();
+            using var client = new System.Net.Sockets.TcpClient();
+            var accepting = listener.AcceptTcpClientAsync();
+            await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+            using var server = await accepting;
+            X509Certificate? seen = null;
+            using var ssl = new System.Net.Security.SslStream(client.GetStream(), false, (_, c, _, _) => { seen = c; return true; });
+            using var serverSsl = new System.Net.Security.SslStream(server.GetStream(), false);
+            var both = Task.WhenAll(
+                serverSsl.AuthenticateAsServerAsync(new System.Net.Security.SslServerAuthenticationOptions { ServerCertificateContext = context }),
+                ssl.AuthenticateAsClientAsync("192.168.1.50"));
+            Assert.True(await Task.WhenAny(both, Task.Delay(10_000)) == both, "handshake within 10 s");
+            await both;
+            Assert.Equal("CN=DDU UR10 Camera", seen?.Subject);
+            await ssl.WriteAsync("ping"u8.ToArray());
+            var got = new byte[4];
+            await serverSsl.ReadExactlyAsync(got);
+            await serverSsl.WriteAsync(got);
+            await ssl.ReadExactlyAsync(got);
+            Assert.Equal("ping", Encoding.ASCII.GetString(got), "data both ways");
+            Console.WriteLine($"    {ssl.SslProtocol}, {ssl.NegotiatedCipherSuite}");
+        }
+        finally
+        {
+            listener.Stop();
+            Directory.Delete(dir, true);
+        }
+    }
+
     static int StoredCameraCas()
     {
         int n = 0;
@@ -202,6 +289,7 @@ public static class CertificateTests
     [Test]
     public static void ContextLeavesTheWindowsCertificateStoresAlone()
     {
+        if (!OperatingSystem.IsWindows()) { Console.WriteLine("    (Windows only)"); return; }
         int before = StoredCameraCas();
         string dir = TempDir();
         try

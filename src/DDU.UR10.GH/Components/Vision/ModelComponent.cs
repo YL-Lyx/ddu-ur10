@@ -241,7 +241,9 @@ public abstract class ModelComponent : GH_Component
             AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, mu.Message);
         }
         else if (ModelRuntime.IsOutOfMemory(root))
-            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Not enough GPU memory. Close other models or programs, or turn off Use the GPU in the menu.");
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, OperatingSystem.IsWindows()
+                ? "Not enough GPU memory. Close other models or programs, or turn off Use the GPU in the menu."
+                : "Not enough memory. Close other models or programs.");
         else
         {
             AddRuntimeMessage(GH_RuntimeMessageLevel.Error, root.Message);
@@ -296,6 +298,7 @@ public abstract class ModelComponent : GH_Component
         }, true, ShowFace);
         if (!UsesModels) return;
         Menu_AppendItem(menu, "Models...", (_, _) => ModelWindow.Open(Needed?.Id));
+        if (!OperatingSystem.IsWindows()) return;   // a Mac runs the models on the processor only
         Menu_AppendItem(menu, "Use the GPU", (_, _) =>
         {
             ModelRuntime.PreferGpu = !ModelRuntime.PreferGpu;

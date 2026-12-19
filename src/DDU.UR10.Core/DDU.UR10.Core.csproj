@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="DDU.UR10.Core.Tests" />
+    <InternalsVisibleTo Include="DDU.UR10.Vision" />   <!-- CoreFoundation (macOS) -->
   </ItemGroup>
 </Project>

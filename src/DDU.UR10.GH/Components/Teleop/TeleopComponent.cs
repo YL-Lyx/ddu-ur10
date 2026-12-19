@@ -5,6 +5,8 @@ using System.Text;
 using System.Windows.Forms;
 using DDU.UR10.Core.Kinematics;
 using DDU.UR10.Core.Gripper;
+using DDU.UR10.Core.Os;
+using DDU.UR10.Core.Pad;
 using DDU.UR10.Core.Teleop;
 using DDU.UR10.GH.Bridge;
 using GH_IO.Serialization;
@@ -82,7 +84,7 @@ public class TeleopComponent : GH_Component
         p.AddGenericParameter("Robot", "Robot",
             "Optional Robots RobotSystem (UR10). Not needed: the plugin has its own UR10 model.", GH_ParamAccess.item);
         p.AddGenericParameter("Cell", "Cell",
-            "The robot cell: a UR Cell component, or a cell name such as Ginger (file in %APPDATA%\\DDU_UR10\\cells). " +
+            "The robot cell: a UR Cell component, or a cell name such as Ginger (file in " + CellConfig.CellsFolderText + "). " +
             "Gives the robot address, limits, home pose and surroundings. Without it: simulation only, no limits.",
             GH_ParamAccess.item);
         p.AddGeometryParameter("Obstacles", "Obstacles",
@@ -638,7 +640,8 @@ public class TeleopComponent : GH_Component
     {
         base.AppendAdditionalComponentMenuItems(menu);
         Menu_AppendItem(menu, "Status panel…", (_, _) => StatusPanel.ShowFor(this));
-        Menu_AppendItem(menu, "Controller test (Run off)…", (_, _) => ControllerTestWindow.ShowFor(this), session == null);
+        Menu_AppendItem(menu, "Controller test (Run off)…", (_, _) => ControllerTestWindow.ShowFor(this),
+            session == null);
         Menu_AppendSeparator(menu);
         var refresh = Menu_AppendItem(menu, "Output refresh");
         foreach (var (label, hz) in new[] { ("10 per second", 10.0), ("2 per second", 2.0), ("Only when the arm stops", 0.0) })

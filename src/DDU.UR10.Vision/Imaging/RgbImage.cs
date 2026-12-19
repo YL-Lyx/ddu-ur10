@@ -25,41 +25,10 @@ public sealed class RgbImage
 
     public static RgbImage Of(CameraImage image) => Of(image.Frame);
 
-    public static RgbImage FromJpeg(byte[] jpeg)
-    {
-        using var stream = new MemoryStream(jpeg, writable: false);
-        // Decoded once, straight into the bitmap that is read (no validation pass, no second copy).
-        using var image = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false);
-        if (image is Bitmap bmp) return FromBitmap(bmp);
-        using var copy = new Bitmap(image);
-        return FromBitmap(copy);
-    }
+    /// <summary>Decodes a JPEG or PNG.</summary>
+    public static RgbImage FromJpeg(byte[] jpeg) => ImageCodec.Decode(jpeg);
 
     public static RgbImage FromFile(string path) => FromJpeg(File.ReadAllBytes(path));
-
-    public static RgbImage FromBitmap(Bitmap bmp)
-    {
-        int w = bmp.Width, h = bmp.Height;
-        var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
-        try
-        {
-            var rgb = new byte[w * h * 3];
-            var row = new byte[data.Stride];
-            for (int y = 0; y < h; y++)
-            {
-                Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, data.Stride);
-                for (int x = 0; x < w; x++)
-                {
-                    // GDI+ stores BGR
-                    rgb[(y * w + x) * 3] = row[x * 3 + 2];
-                    rgb[(y * w + x) * 3 + 1] = row[x * 3 + 1];
-                    rgb[(y * w + x) * 3 + 2] = row[x * 3];
-                }
-            }
-            return new RgbImage(w, h, rgb);
-        }
-        finally { bmp.UnlockBits(data); }
-    }
 
     public Bitmap ToBitmap()
     {

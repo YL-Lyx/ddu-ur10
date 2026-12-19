@@ -1,7 +1,4 @@
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
+using DDU.UR10.Vision.Imaging;
 
 namespace DDU.UR10.Vision;
 
@@ -49,21 +46,19 @@ internal static class FrameAnalysis
         var size = ReadJpegSize(jpeg) ?? throw new InvalidDataException("not a JPEG");
         if (Math.Max(size.Width, size.Height) > MaxSide) throw new InvalidDataException("image too large");
 
-        using var stream = new MemoryStream(jpeg, writable: false);
-        using var image = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: true);
-        if (image.RawFormat.Guid != ImageFormat.Jpeg.Guid) throw new InvalidDataException("not a JPEG");
-        if (Math.Min(image.Width, image.Height) < 8) throw new InvalidDataException("image too small");
+        if (Math.Min(size.Width, size.Height) < 8) throw new InvalidDataException("image too small");
+        var g = ImageCodec.Greys(jpeg, (w, h) =>
+        {
+            double k = SharpSide / (double)Math.Max(w, h);
+            return (Math.Max(1, (int)Math.Round(w * k)), Math.Max(1, (int)Math.Round(h * k)));
+        }, SmallWidth, SmallHeight);
+        double sharpness = LaplacianVariance(g.First, g.FirstWidth, g.FirstHeight);
 
-        double k = SharpSide / (double)Math.Max(image.Width, image.Height);
-        int sw = Math.Max(1, (int)Math.Round(image.Width * k)), sh = Math.Max(1, (int)Math.Round(image.Height * k));
-        float[] grey = GreyResized(image, sw, sh);
-        double sharpness = LaplacianVariance(grey, sw, sh);
-
-        float[] small = GreyResized(image, SmallWidth, SmallHeight);
+        float[] small = g.Second;
         small = Blur3(small, SmallWidth, SmallHeight);
         float mean = small.Average();
         for (int i = 0; i < small.Length; i++) small[i] -= mean;
-        return new Result(image.Width, image.Height, sharpness, small);
+        return new Result(g.Width, g.Height, sharpness, small);
     }
 
     /// <summary>Share of the picture that changed between two small images, 0 to 1.</summary>
@@ -81,58 +76,7 @@ internal static class FrameAnalysis
         if (Math.Max(width, height) <= maxSide) return (jpeg, width, height);
         double k = maxSide / (double)Math.Max(width, height);
         int w = Math.Max(1, (int)Math.Round(width * k)), h = Math.Max(1, (int)Math.Round(height * k));
-        using var stream = new MemoryStream(jpeg, writable: false);
-        using var image = Image.FromStream(stream);
-        using var resized = new Bitmap(w, h, PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(resized))
-        {
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.DrawImage(image, 0, 0, w, h);
-        }
-        return (EncodeJpeg(resized, 82), w, h);
-    }
-
-    /// <summary>JPEG bytes of a bitmap at the given quality (0 to 100).</summary>
-    public static byte[] EncodeJpeg(Bitmap bitmap, long quality)
-    {
-        var codec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
-        using var parameters = new EncoderParameters(1);
-        parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
-        using var output = new MemoryStream();
-        bitmap.Save(output, codec, parameters);
-        return output.ToArray();
-    }
-
-    private static float[] GreyResized(Image image, int w, int h)
-    {
-        using var bitmap = new Bitmap(w, h, PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(bitmap))
-        {
-            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.DrawImage(image, new Rectangle(0, 0, w, h));
-        }
-        var data = bitmap.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
-        try
-        {
-            var row = new byte[Math.Abs(data.Stride)];
-            var grey = new float[w * h];
-            for (int y = 0; y < h; y++)
-            {
-                Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, row.Length);
-                for (int x = 0; x < w; x++)
-                {
-                    int p = 3 * x;   // BGR
-                    grey[y * w + x] = 0.114f * row[p] + 0.587f * row[p + 1] + 0.299f * row[p + 2];
-                }
-            }
-            return grey;
-        }
-        finally
-        {
-            bitmap.UnlockBits(data);
-        }
+        return (ImageCodec.Resize(jpeg, w, h, 82), w, h);
     }
 
     private static int Reflect(int i, int n) => i < 0 ? Math.Min(-i, n - 1) : i >= n ? Math.Max(2 * n - i - 2, 0) : i;

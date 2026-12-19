@@ -85,6 +85,17 @@ foreach ($p in $plan) {
     Log $p[0] $code $output
     Write-Host "--- $($p[0]) (exit $code)"; Write-Host $output
     if ($code -ne 0) { Fail "$($p[0]) failed (exit $code). Check the server state before any retry." }
-    if ($p[0] -eq 'search-after' -and $output -notmatch [regex]::Escape($rec.version)) { Fail "version $($rec.version) not listed after the push; check the server before any retry" }
+    if ($p[0] -eq 'search-after') {
+        # The search index can lag behind a successful upload.
+        # A matching version can also refer to another platform.
+        $versionInfo = Invoke-RestMethod -Uri "$Source/versions/$name/$($rec.version)" -TimeoutSec 30
+        $listed = @($versionInfo.distributions | Where-Object { $_.filename -eq $rec.package.file })
+        if ($listed.Count -ne 1) {
+            Log 'distribution' 1 "Missing $($rec.package.file)"
+            Fail "distribution $($rec.package.file) not listed after the push; check the server before any retry"
+        }
+        Log 'distribution' 0 $listed[0].filename
+        Write-Host "Verified distribution: $($listed[0].filename)"
+    }
 }
 Write-Host "Pushed. Record the listing, UTC time and hash in docs/release/RELEASE_LOG.md; verify with a clean profile (gate D)."

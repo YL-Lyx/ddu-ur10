@@ -70,7 +70,7 @@ public static class OpenCvHost
                 }
             }
             if (_status.Length == 0)
-                _status = $"The optional package {OnnxHost.PackageName} (OpenCV) is not installed. Install it with the Package Manager (search DDU-UR10-Vision).";
+                _status = OnnxHost.NotInstalled("OpenCV");
         }
     }
 
@@ -84,10 +84,27 @@ public static class OpenCvHost
 
     /// <summary>ChArUco corners: pixel x, y interleaved, and the corner ids.</summary>
     public static (float[] Corners, int[] Ids) DetectBoard(byte[] encoded, int squaresX, int squaresY, float square, float marker, int dictionary) =>
-        Need(_detectBoard)(encoded, squaresX, squaresY, square, marker, dictionary);
+        Need(_detectBoard)(Picture(encoded), squaresX, squaresY, square, marker, dictionary);
 
     /// <summary>Square markers: four corners each (x, y interleaved, clockwise from the printed top-left), and the ids.</summary>
-    public static (float[] Corners, int[] Ids) DetectMarkers(byte[] encoded, int dictionary) => Need(_detectMarkers)(encoded, dictionary);
+    public static (float[] Corners, int[] Ids) DetectMarkers(byte[] encoded, int dictionary) => Need(_detectMarkers)(Picture(encoded), dictionary);
+
+    /// <summary>
+    /// The picture as the adapter reads it: the JPEG or PNG itself on Windows; on macOS grey pixels ("GREY", width, height,
+    /// one byte each), because OpenCV's library for Intel Macs needs a Homebrew library as soon as it decodes a picture.
+    /// </summary>
+    static byte[] Picture(byte[] encoded)
+    {
+        if (!OperatingSystem.IsMacOS()) return encoded;
+        var image = Imaging.ImageCodec.Decode(encoded);
+        var raw = new byte[12 + image.Width * image.Height];
+        "GREY"u8.CopyTo(raw);
+        BitConverter.TryWriteBytes(raw.AsSpan(4), image.Width);
+        BitConverter.TryWriteBytes(raw.AsSpan(8), image.Height);
+        for (int i = 12, p = 0; i < raw.Length; i++, p += 3)
+            raw[i] = (byte)((299 * image.Rgb[p] + 587 * image.Rgb[p + 1] + 114 * image.Rgb[p + 2] + 500) / 1000);
+        return raw;
+    }
 
     public static byte[] BoardImage(int squaresX, int squaresY, float square, float marker, int dictionary, int width, int height) =>
         Need(_boardImage)(squaresX, squaresY, square, marker, dictionary, width, height);

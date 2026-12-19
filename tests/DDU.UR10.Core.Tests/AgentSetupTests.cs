@@ -30,18 +30,18 @@ public static class AgentSetupTests
         try
         {
             string target = Path.Combine(root, "stable");
-            string exe = AgentSetup.InstallRelay(FakePlugin(root), target)!;
+            string exe = AgentSetup.InstallRelay(FakePlugin(root), target, mac: false)!;
             Assert.Equal(Path.Combine(target, AgentSetup.RelayExe), exe);
             Assert.True(AgentSetup.RelayFiles.All(f => File.Exists(Path.Combine(target, f))), "all relay files copied");
 
             // Plugin update: same stable path, new content.
-            AgentSetup.InstallRelay(FakePlugin(root, "relay v2"), target);
+            AgentSetup.InstallRelay(FakePlugin(root, "relay v2"), target, mac: false);
             Assert.Equal("relay v2 " + AgentSetup.RelayExe, File.ReadAllText(exe), "updated in place");
 
             // A client runs the relay: the copy is in use; installing again must not fail.
             using (new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.Read))
-                Assert.Equal(exe, AgentSetup.InstallRelay(FakePlugin(root, "relay v3"), target), "in use: kept, no exception");
-            Assert.True(AgentSetup.InstallRelay(Path.Combine(root, "nothing"), target) is null, "no relay in the plugin folder");
+                Assert.Equal(exe, AgentSetup.InstallRelay(FakePlugin(root, "relay v3"), target, mac: false), "in use: kept, no exception");
+            Assert.True(AgentSetup.InstallRelay(Path.Combine(root, "nothing"), target, mac: false) is null, "no relay in the plugin folder");
         }
         finally
         {
@@ -57,7 +57,7 @@ public static class AgentSetupTests
         {
             string plugin = FakePlugin(root);
             string mcpb = Path.Combine(root, "out", "ddu-ur10.mcpb");
-            AgentSetup.BuildMcpb(plugin, "0.1.0+8caa780", mcpb);
+            AgentSetup.BuildMcpb(plugin, "0.1.0+8caa780", mcpb, mac: false);
             using var zip = ZipFile.OpenRead(mcpb);
             var names = zip.Entries.Select(e => e.FullName).OrderBy(n => n).ToArray();
             Assert.Equal("manifest.json," + string.Join(",", AgentSetup.RelayFiles.Select(f => "server/" + f).OrderBy(n => n)),
@@ -79,6 +79,48 @@ public static class AgentSetupTests
         {
             Directory.Delete(root, true);
         }
+    }
+
+    [Test]
+    public static void MacStartsTheRelayWithAScript()
+    {
+        string root = TempDir();
+        try
+        {
+            // Without the Windows program: a Mac package does not have it.
+            string plugin = FakePlugin(root), target = Path.Combine(root, "my relay"), mcpb = Path.Combine(root, "ddu-ur10.mcpb");
+            File.Delete(Path.Combine(plugin, AgentSetup.RelayExe));
+            string script = AgentSetup.InstallRelay(plugin, target, mac: true)!;
+            Assert.Equal(Path.Combine(target, "relay.sh"), script);
+            Assert.Equal("DDU.UR10.AgentRelay.deps.json,DDU.UR10.AgentRelay.dll,DDU.UR10.AgentRelay.runtimeconfig.json,relay.sh",
+                string.Join(",", Directory.GetFiles(target).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal)));
+            string text = File.ReadAllText(script);
+            Assert.True(text.StartsWith("#!/bin/sh\n", StringComparison.Ordinal) && !text.Contains('\r'), "a shell script with Unix line ends");
+            Assert.True(AgentSetup.RelayScriptText("/a/it's/dotnet").Contains("in '/a/it'\\''s/dotnet' /Applications/"), "quoted");
+
+            AgentSetup.BuildMcpb(plugin, "0.3.0", mcpb, mac: true);
+            using var zip = ZipFile.OpenRead(mcpb);
+            Assert.Equal("manifest.json,server/DDU.UR10.AgentRelay.deps.json,server/DDU.UR10.AgentRelay.dll,server/DDU.UR10.AgentRelay.runtimeconfig.json,server/relay.sh",
+                string.Join(",", zip.Entries.Select(e => e.FullName).OrderBy(n => n, StringComparer.Ordinal)));
+            using var m = JsonDocument.Parse(zip.GetEntry("manifest.json")!.Open());
+            var server = m.RootElement.GetProperty("server");
+            Assert.Equal("server/relay.sh", server.GetProperty("entry_point").GetString());
+            Assert.Equal("/bin/sh", server.GetProperty("mcp_config").GetProperty("command").GetString());
+            Assert.Equal("${__dirname}/server/relay.sh", server.GetProperty("mcp_config").GetProperty("args")[0].GetString());
+            Assert.Equal("darwin", m.RootElement.GetProperty("compatibility").GetProperty("platforms")[0].GetString());
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+
+        const string relay = "/Users/me/Library/Application Support/DDU_UR10/agent/relay/relay.sh";
+        Assert.Equal("[mcp_servers.ddu-ur10]\ncommand = '/bin/sh'\nargs = ['" + relay + "']\nstartup_timeout_sec = 20\ntool_timeout_sec = 400\n",
+            AgentSetup.CodexConfig(null, relay));
+        Assert.Equal("claude mcp add --scope user ddu-ur10 -- /bin/sh \"" + relay + "\"", AgentSetup.ClaudeCodeCommand(relay));
+        Assert.Equal("mcp|add|--scope|user|ddu-ur10|--|/bin/sh|" + relay, string.Join("|", AgentSetup.ClaudeCodeAddArgs(relay)));
+        Assert.Equal("/Users/me/.local/bin/claude|/opt/homebrew/bin/claude|/usr/local/bin/claude|/usr/bin/claude",
+            string.Join("|", AgentSetup.ClaudeCliPlaces("/usr/bin:/usr/local/bin/", "/Users/me", mac: true)));
     }
 
     [Test]

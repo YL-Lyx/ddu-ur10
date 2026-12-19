@@ -6,7 +6,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace DDU.UR10.Vision.Onnx;
 
 /// <summary>
-/// ONNX Runtime with DirectML behind static methods that use only framework types (string, arrays), so the caller binds
+/// ONNX Runtime (Windows: with DirectML; macOS: on the processor) behind static methods that use only framework types (string, arrays), so the caller binds
 /// them to delegates and shares no types with this assembly. Float16 model inputs and outputs are converted from and to
 /// float arrays here, so the caller only ever sees float, long, int and bool arrays.
 /// </summary>
@@ -27,6 +27,11 @@ public static class OnnxAdapter
         lock (Gate)
         {
             if (_nativeLoaded) return;
+            if (!OperatingSystem.IsWindows())
+            {
+                _nativeLoaded = true;   // the caller's load context finds the library for this processor
+                return;
+            }
             string dir = Path.GetDirectoryName(typeof(OnnxAdapter).Assembly.Location) ?? "";
             foreach (string name in new[] { "DirectML.dll", "onnxruntime.dll" })
             {
@@ -38,13 +43,14 @@ public static class OnnxAdapter
         }
     }
 
-    /// <summary>Opens a model. <paramref name="provider"/> says what runs it: "DirectML (GPU name)" or "CPU (reason)".
+    /// <summary>Opens a model. <paramref name="provider"/> says what runs it: "DirectML (GPU name)" or "CPU (reason)"; on
+    /// macOS always "CPU".
     /// <paramref name="deviceId"/> below 0 means the high-performance GPU (the discrete one on a laptop), chosen by
     /// DirectML itself; 0 or more is a DXGI adapter number.</summary>
     public static object Open(string modelPath, bool gpu, int deviceId, out string provider)
     {
         LoadNative();
-        if (gpu)
+        if (gpu && OperatingSystem.IsWindows())
         {
             try
             {
@@ -110,6 +116,17 @@ public static class OnnxAdapter
 
     static InferenceSession OpenCpu(string modelPath)
     {
+        try { return OpenCpu(modelPath, null); }
+        catch (OnnxRuntimeException e) when (e.Message.Contains("during initialization", StringComparison.Ordinal))
+        {
+            // On the CPU ONNX Runtime turns a half-precision model into full precision and then fails on its own result
+            // ("GetIndexFromName ... InsertedPrecisionFreeCast", OWLv2). Without this one step it opens.
+            return OpenCpu(modelPath, "SimplifiedLayerNormFusion");
+        }
+    }
+
+    static InferenceSession OpenCpu(string modelPath, string? withoutOptimization)
+    {
         var options = new SessionOptions
         {
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
@@ -118,6 +135,7 @@ public static class OnnxAdapter
             IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2),
             InterOpNumThreads = 1,
         };
+        if (withoutOptimization is not null) options.AddSessionConfigEntry("optimization.disable_specified_optimizers", withoutOptimization);
         options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
         options.AddSessionConfigEntry("session.inter_op.allow_spinning", "0");
         return new InferenceSession(modelPath, options);

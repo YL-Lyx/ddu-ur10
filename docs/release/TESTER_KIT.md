@@ -34,6 +34,25 @@ filled form and the listed files on their own.
 8. Uninstall DDU-UR10 in the Package Manager, restart, check that Robots and your other plug-ins still load.
 9. Reinstall and check that your station settings came back unchanged.
 
+## Mac (about 20 minutes, no robot needed)
+
+What the automatic check on GitHub cannot see, because it does not start Rhino. Any Mac with a licensed Rhino 8.31 or
+later; note the processor (Apple or Intel), macOS and Rhino versions. Simulation only.
+
+1. Install DDU-UR10, Robots and DDU-UR10-Vision as in `INSTALL.md`; restart Rhino, start Grasshopper. The tab **DDU UR10**
+   is there and every icon is drawn. *Screenshot.*
+2. Place UR Teleop with a Robots robot system, switch to **Sim**. Right-click → controller test window. With a DualSense
+   on a data cable: every button and stick moves there; report rate about 250 per second. Pull the cable: the window says
+   so at once. Plug it in again: it is back within two seconds. Repeat over Bluetooth.
+3. Drive the simulated arm, record three targets, replay them in Program Simulation.
+4. Place Phone Camera: the QR code appears, the phone connects, the picture runs on the component. Note every question
+   macOS asks.
+5. Place Detect Objects on that picture, download its model in the model window, wait for the result. Note the time per
+   picture.
+6. Place Agent Connector, right-click → Connect Claude Desktop. Claude shows its Install dialog; afterwards ask Claude
+   what is in the Grasshopper document.
+7. Close Rhino and open the saved file again.
+
 ## Feedback form
 
 | Question | Answer |
