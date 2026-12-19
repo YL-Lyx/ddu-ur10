@@ -6,6 +6,19 @@ using System.Runtime.Versioning;
 
 namespace DDU.UR10.Vision.Imaging;
 
+#if MAC
+/// <summary>Compiled on a Mac, against Rhino's System.Drawing, which lacks the calls below. Releases are compiled on Windows.</summary>
+[SupportedOSPlatform("windows")]
+static class WindowsImages
+{
+    public static Image Open(Stream stream, bool validate) => throw new PlatformNotSupportedException();
+    public static RgbImage Decode(byte[] encoded) => throw new PlatformNotSupportedException();
+    public static byte[] EncodeJpeg(Bitmap bitmap, long quality) => throw new PlatformNotSupportedException();
+    public static byte[] Resize(byte[] jpeg, int width, int height, int quality) => throw new PlatformNotSupportedException();
+    public static ImageCodec.GreyPair Greys(byte[] jpeg, Func<int, int, (int Width, int Height)> firstSize, int secondWidth, int secondHeight) =>
+        throw new PlatformNotSupportedException();
+}
+#else
 /// <summary>Pictures through GDI+. Uses calls that Rhino's System.Drawing for macOS does not have.</summary>
 [SupportedOSPlatform("windows")]
 static class WindowsImages
@@ -111,3 +124,4 @@ static class WindowsImages
         }
     }
 }
+#endif

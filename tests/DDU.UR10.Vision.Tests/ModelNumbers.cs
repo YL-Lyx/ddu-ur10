@@ -12,8 +12,8 @@ namespace DDU.UR10.Vision.Tests;
 /// <summary>
 /// Every model of the list on one picture, on the processor, and a few numbers of each result. The numbers of a Windows
 /// run are kept in Data/model_numbers.json; another system (macOS) has to find the same.
-///   dotnet run -- numbers &lt;picture&gt; [--download] [--write]
-/// --download gets missing models the way the plugin does; --write replaces the kept numbers.
+///   dotnet run -- numbers &lt;picture&gt; [--download] [--only &lt;step&gt;] [--write &lt;file&gt;]
+/// --download gets missing models the way the plugin does; --write saves the numbers instead of comparing them.
 /// The picture is COCO 000000000785 (a skier), which the repository does not hold.
 /// </summary>
 static class ModelNumbers
@@ -29,6 +29,8 @@ static class ModelNumbers
         ModelRuntime.PreferGpu = false;
         var rgb = RgbImage.FromFile(args[0]);
         if (args.Contains("--download") && !Download()) return 1;
+        string? Option(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
+        string? only = Option("--only");
 
         var found = new SortedDictionary<string, Value>(StringComparer.Ordinal);
         void Set(string name, double number, double tolerance) => found[name] = new Value(Math.Round(number, 4), tolerance);
@@ -37,6 +39,7 @@ static class ModelNumbers
         ModelSession Open(string id, string file) => ModelRuntime.Get(owner, id, file);
         void Step(string name, Action work, params string[] models)
         {
+            if (only is not null && name != only) return;
             if (models.FirstOrDefault(m => !ModelStore.IsInstalled(ModelCatalog.Get(m))) is { } missing)
             {
                 Console.WriteLine($"  {name}: {missing} is not installed");
@@ -121,16 +124,17 @@ static class ModelNumbers
             }
         }
 
-        if (args.Contains("--write"))
+        if (Option("--write") is { } file)
         {
-            File.WriteAllText(args[^1], JsonSerializer.Serialize(found, new JsonSerializerOptions { WriteIndented = true }) + "\n");
-            Console.WriteLine($"{found.Count} numbers written to {args[^1]}");
+            File.WriteAllText(file, JsonSerializer.Serialize(found, new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            Console.WriteLine($"{found.Count} numbers written to {file}");
             return 0;
         }
         var kept = JsonSerializer.Deserialize<Dictionary<string, Value>>(File.ReadAllText(KeptFile))!;
         int wrong = 0;
         foreach (var (name, want) in kept)
         {
+            if (only is not null && !name.StartsWith(only + " ", StringComparison.Ordinal)) continue;
             bool ok = found.TryGetValue(name, out var v) && Math.Abs(v.Number - want.Number) <= want.Tolerance;
             if (!ok) wrong++;
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,

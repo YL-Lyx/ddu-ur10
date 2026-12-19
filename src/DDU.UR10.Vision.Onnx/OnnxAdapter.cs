@@ -116,6 +116,17 @@ public static class OnnxAdapter
 
     static InferenceSession OpenCpu(string modelPath)
     {
+        try { return OpenCpu(modelPath, null); }
+        catch (OnnxRuntimeException e) when (e.Message.Contains("during initialization", StringComparison.Ordinal))
+        {
+            // On the CPU ONNX Runtime turns a half-precision model into full precision and then fails on its own result
+            // ("GetIndexFromName ... InsertedPrecisionFreeCast", OWLv2). Without this one step it opens.
+            return OpenCpu(modelPath, "SimplifiedLayerNormFusion");
+        }
+    }
+
+    static InferenceSession OpenCpu(string modelPath, string? withoutOptimization)
+    {
         var options = new SessionOptions
         {
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
@@ -124,6 +135,7 @@ public static class OnnxAdapter
             IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2),
             InterOpNumThreads = 1,
         };
+        if (withoutOptimization is not null) options.AddSessionConfigEntry("optimization.disable_specified_optimizers", withoutOptimization);
         options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
         options.AddSessionConfigEntry("session.inter_op.allow_spinning", "0");
         return new InferenceSession(modelPath, options);

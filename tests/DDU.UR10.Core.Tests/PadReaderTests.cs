@@ -55,7 +55,7 @@ public static class PadReaderTests
         Assert.Throws<IOException>(() => MacHid.Read("no such device", "pad", 64, () => { }, _ => { }, CancellationToken.None), "a device that is gone");
     }
 
-    /// <summary>With DDU_UR10_TEST_PAD=1: a DualSense (or the virtual one of the macOS lab) is connected and must be read.</summary>
+    /// <summary>With DDU_UR10_TEST_PAD=1: a DualSense (or the stand-in Mac/fakepad.c) is connected and must be read.</summary>
     [Test]
     public static void ReadsTheConnectedController()
     {
@@ -67,5 +67,28 @@ public static class PadReaderTests
         Console.WriteLine($"    {reader.Device}: {s.Accepted} reports, {s.RateHz:0} per second, largest gap {s.MaxGapMs:0.0} ms, rejected {s.Rejected}; {reader.LastError}");
         Assert.True(s.Accepted >= 200, "reports arrive");
         Assert.Equal(PadReaderStatus.Reading, reader.Status);
+        if (Environment.GetEnvironmentVariable("FAKEPAD_UNPLUG_AFTER") is null) return;
+
+        // The stand-in holds the left stick to the right and presses Cross; it is unplugged and comes back.
+        var state = reader.Latest!;
+        Assert.True(state.LeftX > 0.4 && state.LeftY == 0 && state.RightX == 0, $"sticks {state.LeftX:0.00} {state.LeftY:0.00} {state.RightX:0.00}");
+        Assert.Equal("Cross", string.Join(",", state.PressedButtons()));
+        Assert.True(Until(5, () => reader.Latest is null), "no state is kept after the controller was unplugged");
+        Assert.True(Until(5, () => reader.LastError is not null), "says what happened");
+        Console.WriteLine("    unplugged: " + reader.LastError);
+        Assert.True(Until(8, () => reader.Status == PadReaderStatus.Reading && reader.Latest is not null), "reads again after it was plugged in");
+        var s2 = reader.Stats;
+        Console.WriteLine($"    plugged in again: {s2.Accepted} reports, rejected {s2.Rejected}");
+
+        static bool Until(double seconds, Func<bool> done)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (clock.Elapsed.TotalSeconds < seconds)
+            {
+                if (done()) return true;
+                Thread.Sleep(5);
+            }
+            return false;
+        }
     }
 }
