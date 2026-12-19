@@ -84,6 +84,13 @@ Check("QR code", () =>
 });
 
 Console.WriteLine("Components");
+Check("Robots", () =>
+{
+    Load("Robots");   // Grasshopper does this when it loads the Robots plugin
+    string status = (string)Class(gha, "DDU.UR10.GH.Bridge.RobotsBridge").GetProperty("Status")!.GetValue(null)!;
+    return System.Text.RegularExpressions.Regex.IsMatch(status, @"^Robots 2\.[\d.]+$") ? status : throw new InvalidOperationException(status);
+});
+Class(grasshopper, "Grasshopper.GUI.Canvas.GH_Skin").GetMethod("LoadSkin", Type.EmptyTypes)!.Invoke(null, null);   // Grasshopper's colours
 dynamic canvas = New(grasshopper, "Grasshopper.GUI.Canvas.GH_Canvas");
 // Grasshopper draws with the zoom of the canvas in its window. Opening that window needs Rhino, so an empty one holds the canvas.
 Type editorType = Class(grasshopper, "Grasshopper.GUI.GH_DocumentEditor");
