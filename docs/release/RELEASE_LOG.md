@@ -2,6 +2,28 @@
 
 Newest state first. Evidence paths `evidence\…` = `C:\dev\ddu-ur10-release-evidence\…` (private, not distributed).
 
+## Candidate – 2026-12-19: DDU-UR10 0.3.0 and DDU-UR10-Vision 0.2.0, Rhino 8 for Windows and Mac (from 133c2aa)
+
+Not published, not merged: both need the owner's word. The Mac files are the ones built and tested by
+[run 50483572833](https://github.com/YL-Lyx/ddu-ur10/actions/runs/50483572833); all four are kept in `evidence\0.3.0-mac\packages`.
+
+| File | SHA-256 |
+|---|---|
+| `ddu-ur10-0.3.0-rh8_31-win.yak` | `e116367002e3af3139d02674736d5e172ee493392320e2e68595c802e24951bc` |
+| `ddu-ur10-0.3.0-rh8_31-mac.yak` | `c3bd3334179834788e6552b296394b06d019ddef2c4776536d6f6fb75dcf1015` |
+| `ddu-ur10-vision-0.2.0-any-win.yak` | `1d88116ca79303ad9cd4b71dd745641d30be5078b9f3101b02069209071f67c9` |
+| `ddu-ur10-vision-0.2.0-any-mac.yak` | `18746f7ae56e3772f3cd36a7de5af3721d9ab6a7e2da2c1f4864bb93e13b53fb` |
+
+| Where | Result |
+|---|---|
+| Windows | Core 138/138; Test-Package 30/30 with smoke 93/93 and 94/94; with the packaged Vision runtime: Vision 53/53 and 29 of 29 model numbers (the two depth models were not run with it) |
+| Rhino 8 for Mac, Apple and Intel | installed with Rhino's Yak; every call of the package found; Core 138/138; stand-in DualSense 3/3; Vision 53/53; 35 of 35 model numbers as on Windows |
+| Rhino 9 for Mac, Apple | as Rhino 8, without the model numbers |
+| Windows, menus and drawing (Apple, Rhino 8 and 9) | 26 components, 4 windows and the preview pictures; Robots 2.4.6 found |
+| Not tested | the plugin inside a running Rhino on a Mac (R26), a real controller, a real phone |
+
+To publish: `yak push` the four files one by one, after the test server; then the Mac install check on a real Mac.
+
 ## Models published – 2026-12-15 15:45 UTC (owner request, R23 closed)
 
 - GitHub Release `models-v1` on `YL-Lyx/ddu-ur10` (public, not marked latest): https://github.com/YL-Lyx/ddu-ur10/releases/tag/models-v1
