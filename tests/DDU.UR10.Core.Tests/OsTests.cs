@@ -21,6 +21,8 @@ public static class OsTests
         Assert.True(OsShell.FolderCommand(@"C:\a b", mac: false) is { FileName: @"C:\a b", UseShellExecute: true }, "Windows: Explorer");
         Assert.True(OsShell.TextCommand(@"C:\a b\x.json", mac: false) is { FileName: "notepad.exe", Arguments: "\"C:\\a b\\x.json\"" }, "Windows: Notepad");
         Assert.True(OsShell.UrlCommand("https://example.com/", mac: false) is { FileName: "https://example.com/", UseShellExecute: true }, "Windows: browser");
+        Assert.Equal("-R|/Users/a b/x.mcpb", string.Join("|", OsShell.ShowCommand("/Users/a b/x.mcpb", mac: true).ArgumentList));
+        Assert.True(OsShell.ShowCommand(@"C:\a b\x.mcpb", mac: false) is { FileName: "explorer.exe", Arguments: "/select,\"C:\\a b\\x.mcpb\"" }, "Windows: selected in Explorer");
         if (OperatingSystem.IsMacOS()) Assert.True(File.Exists("/usr/bin/open"), "open exists");
     }
 

@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using DDU.UR10.Core.Kinematics;
 using DDU.UR10.Core.Os;
 using DDU.UR10.Vision;
+using DDU.UR10.Vision.Imaging;
 using GH_IO.Serialization;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
@@ -15,7 +16,7 @@ namespace DDU.UR10.GH.Components.Vision;
 
 /// <summary>
 /// Phone Camera: a phone as a camera. Drop it, scan the QR code on the component with the phone, tap Open camera.
-/// Pictures stay on this PC. With a robot Session and a Hand-Eye, every Image also carries the camera pose and joint
+/// Pictures stay on this computer. With a robot Session and a Hand-Eye, every Image also carries the camera pose and joint
 /// angles at the moment it was taken (read-only; this component never moves the robot).
 /// </summary>
 public sealed partial class PhoneCameraComponent : GH_Component
@@ -44,7 +45,7 @@ public sealed partial class PhoneCameraComponent : GH_Component
     public PhoneCameraComponent()
         : base("Phone Camera", "Camera",
             "A phone as a camera. Scan the QR code on this component with the phone (same Wi-Fi or the phone's hotspot), " +
-            "accept the certificate warning once, then tap Open camera. Pictures stay on this PC.",
+            "accept the certificate warning once, then tap Open camera. Pictures stay on this computer.",
             DDU_UR10Info.Tab, "Camera")
     {
     }
@@ -303,7 +304,7 @@ public sealed partial class PhoneCameraComponent : GH_Component
         {
             if (_image is not null && _imageSeq == frame.Seq) return _image;
             using var stream = new MemoryStream(frame.Jpeg, writable: false);
-            using var decoded = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false);
+            using var decoded = ImageCodec.Open(stream);
             // A copy that no longer needs the stream; downstream components may keep it.
             _image = new Bitmap(decoded);
             _imageSeq = frame.Seq;
@@ -318,7 +319,7 @@ public sealed partial class PhoneCameraComponent : GH_Component
         HubStage.Live => string.Create(CultureInfo.InvariantCulture, $"Live {hub.Fps:0} fps"),
         HubStage.NotListening => "No network",
         HubStage.Waiting => "Scan the QR code",
-        HubStage.NoConnection => "No phone reached this PC",
+        HubStage.NoConnection => "No phone reached this computer",
         HubStage.CertificateNotAccepted => "Accept the certificate",
         HubStage.NotPaired => "Not paired",
         HubStage.NoFrames => "Tap Open camera",
@@ -335,16 +336,17 @@ public sealed partial class PhoneCameraComponent : GH_Component
         switch (hub.Stage)
         {
             case HubStage.NotListening:
-                return "No usable network. Connect this PC to Wi-Fi or to the phone's hotspot (wired Ethernet is not used for phones).";
+                return "No usable network. Connect this computer to Wi-Fi or to the phone's hotspot (wired Ethernet is not used for phones).";
             case HubStage.Waiting:
-                return $"Scan the QR code with the phone's camera app (phone on the same Wi-Fi as this PC), or open {url} and enter {pin}.";
+                return $"Scan the QR code with the phone's camera app (phone on the same Wi-Fi as this computer), or open {url} and enter {pin}.";
             case HubStage.NoConnection:
                 return firewall?.Problem is { } p
-                    ? "No phone has reached this PC. " + p
-                    : "No phone has reached this PC. Check that the phone is on the same network. " +
+                    ? "No phone has reached this computer. " + p
+                    : "No phone has reached this computer. Check that the phone is on the same network. " +
+                      (OperatingSystem.IsMacOS() ? "If macOS asks whether Rhino may accept incoming connections, click Allow. " : "") +
                       "Campus networks may block traffic between devices: then use the phone's hotspot.";
             case HubStage.CertificateNotAccepted:
-                return "The phone refused this PC's certificate. On the phone tap Advanced (or Show details), then Proceed / visit the website.";
+                return "The phone refused this computer's certificate. On the phone tap Advanced (or Show details), then Proceed / visit the website.";
             case HubStage.NotPaired:
                 return $"The page opened but pairing failed: each QR code works once. Scan the new code, or enter {pin}.";
             case HubStage.NoFrames:

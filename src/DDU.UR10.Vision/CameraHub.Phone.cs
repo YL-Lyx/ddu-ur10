@@ -234,7 +234,7 @@ public sealed partial class CameraHub
         string key = obj.TryGetProperty("key", out var k) ? (k.ValueKind == JsonValueKind.String ? k.GetString()! : k.ToString()) : "";
         string? token = Pair(ip, key, r.Header("User-Agent") is { Length: > 0 } ua ? ua : "?");
         if (token is null)
-            return HttpResponse.Json(new { error = "Wrong or used code. Use the new code shown on the PC." }, 403);
+            return HttpResponse.Json(new { error = "Wrong or used code. Use the new code shown on the computer." }, 403);
         Log($"Phone paired: {ip}");
         return HttpResponse.Json(new { paired = true }).With("Set-Cookie",
             $"{CookieName}={token}; Max-Age={CookieAgeSeconds.ToString(CultureInfo.InvariantCulture)}; Path=/; Secure; HttpOnly; SameSite=Strict");

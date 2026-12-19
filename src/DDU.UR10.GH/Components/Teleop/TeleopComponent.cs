@@ -362,8 +362,6 @@ public class TeleopComponent : GH_Component
 
     void StartSession(TeleopMode mode, CellConfig? c)
     {
-        // Before the robot is claimed and connected.
-        if (!PadSupport.Available) throw new PlatformNotSupportedException(PadSupport.Missing);
         IArmLink? arm = null;
         if (mode == TeleopMode.Real)
         {
@@ -643,7 +641,7 @@ public class TeleopComponent : GH_Component
         base.AppendAdditionalComponentMenuItems(menu);
         Menu_AppendItem(menu, "Status panel…", (_, _) => StatusPanel.ShowFor(this));
         Menu_AppendItem(menu, "Controller test (Run off)…", (_, _) => ControllerTestWindow.ShowFor(this),
-            session == null && PadSupport.Available);
+            session == null);
         Menu_AppendSeparator(menu);
         var refresh = Menu_AppendItem(menu, "Output refresh");
         foreach (var (label, hz) in new[] { ("10 per second", 10.0), ("2 per second", 2.0), ("Only when the arm stops", 0.0) })

@@ -69,14 +69,14 @@ internal sealed class PairingWindow : Form
         }
         layout.Items.Add(new Label
         {
-            Text = "Scan with the phone's camera app. The phone must be on the same Wi-Fi as this PC, or this PC on the phone's hotspot.\n" +
+            Text = "Scan with the phone's camera app. The phone must be on the same Wi-Fi as this computer, or this computer on the phone's hotspot.\n" +
                    "First time: the phone warns about the certificate. Tap Advanced (Show details), then Proceed.",
             Wrap = WrapMode.Word,
             Width = 520,
         });
         var urls = hub.PairingUrls;
         if (urls.Count == 0)
-            layout.Items.Add(new Label { Text = "No usable network address. Connect this PC to Wi-Fi or to the phone's hotspot." });
+            layout.Items.Add(new Label { Text = "No usable network address. Connect this computer to Wi-Fi or to the phone's hotspot." });
         foreach (var (url, adapter) in urls)
         {
             layout.Items.Add(new ImageView { Image = QrImage(url), Size = new Size(320, 320) });

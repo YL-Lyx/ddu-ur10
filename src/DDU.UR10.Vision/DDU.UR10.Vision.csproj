@@ -2,6 +2,7 @@
   <!-- Owned by the vision session (camera hub). Rhino-free; may reference DDU.UR10.Core. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="'$(IsMac)' == 'true'">$(MacTargetFramework)</TargetFramework>
     <UsesWindowsForms>true</UsesWindowsForms>
     <RootNamespace>DDU.UR10.Vision</RootNamespace>
     <AssemblyName>DDU.UR10.Vision</AssemblyName>

@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using DDU.UR10.Vision;
+using DDU.UR10.Vision.Imaging;
 using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
@@ -32,7 +33,7 @@ public sealed partial class PhoneCameraComponent
         try
         {
             using var stream = new MemoryStream(frame.Jpeg, writable: false);
-            using var image = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false);
+            using var image = ImageCodec.Open(stream);
             double scale = Math.Min((double)FaceWidth * 2 / image.Width, (double)PictureHeight * 2 / image.Height);
             int w = Math.Max(1, (int)(image.Width * scale)), h = Math.Max(1, (int)(image.Height * scale));
             var thumb = new Bitmap(w, h, PixelFormat.Format24bppRgb);

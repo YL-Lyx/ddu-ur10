@@ -29,9 +29,8 @@ public static class OnnxHost
     const string AdapterType = "DDU.UR10.Vision.Onnx.OnnxAdapter";
     public const string PackageName = "DDU-UR10-Vision";
 
-    internal static string NotInstalled(string library) => OperatingSystem.IsMacOS()
-        ? $"The optional package {PackageName} ({library}) has no macOS version yet: this component needs Windows."
-        : $"The optional package {PackageName} ({library}) is not installed. Install it with the Package Manager (search DDU-UR10-Vision).";
+    internal static string NotInstalled(string library) =>
+        $"The optional package {PackageName} ({library}) is not installed. Install it with the Package Manager (search DDU-UR10-Vision).";
 
     static readonly object Gate = new();
     static bool _resolved;
@@ -67,7 +66,10 @@ public static class OnnxHost
         string config = Path.GetFileName(here);
         string? artifacts = Path.GetDirectoryName(Path.GetDirectoryName(here));
         if (artifacts is not null) yield return Path.Combine(artifacts, "vision", config);
-        // Installed Yak package: %APPDATA%\McNeel\Rhinoceros\packages\<Rhino version>\DDU-UR10-Vision\<version>\.
+        // macOS: the same with vision-mac.
+        if (artifacts is not null && OperatingSystem.IsMacOS()) yield return Path.Combine(artifacts, "vision-mac", config);
+        // Installed Yak package: %APPDATA%\McNeel\Rhinoceros\packages\<Rhino version>\DDU-UR10-Vision\<version>\
+        // (macOS: in ~/Library/Application Support).
         string packages = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "McNeel", "Rhinoceros", "packages");
         if (Directory.Exists(packages))
             foreach (var rhino in Directory.GetDirectories(packages).OrderByDescending(d => d, StringComparer.Ordinal))
@@ -107,7 +109,7 @@ public static class OnnxHost
                         Close = M("Close").CreateDelegate<Action<object>>(),
                         Folder = folder,
                     };
-                    _status = $"ONNX Runtime {_binding.Version()} with DirectML, from {folder}";
+                    _status = $"ONNX Runtime {_binding.Version()}{(OperatingSystem.IsWindows() ? " with DirectML" : "")}, from {folder}";
                     return;
                 }
                 catch (Exception e)
@@ -136,7 +138,7 @@ public static class OnnxHost
 
 /// <summary>
 /// Load context of the adapter: its managed assemblies (ONNX Runtime and helpers) and native libraries (onnxruntime.dll,
-/// DirectML.dll) come from its own folder, whatever other plugins loaded; everything else (the framework) is shared. The
+/// DirectML.dll; on macOS osx-arm64/libonnxruntime.dylib or osx-x64/...) come from its own folder, whatever other plugins loaded; everything else (the framework) is shared. The
 /// adapter's methods use only framework types, so they bind across the contexts.
 /// </summary>
 sealed class AdapterContext(string folder, string name = "DDU.UR10.Vision.Onnx") : System.Runtime.Loader.AssemblyLoadContext(name, isCollectible: false)
@@ -149,9 +151,16 @@ sealed class AdapterContext(string folder, string name = "DDU.UR10.Vision.Onnx")
 
     protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
     {
-        string file = unmanagedDllName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? unmanagedDllName : unmanagedDllName + ".dll";
-        string path = Path.Combine(folder, file);
+        string name = unmanagedDllName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? unmanagedDllName[..^4] : unmanagedDllName;
+        string path = Path.Combine(folder, NativeFile(name));
         return File.Exists(path) ? LoadUnmanagedDllFromPath(Path.GetFullPath(path)) : IntPtr.Zero;
+    }
+
+    static string NativeFile(string name)
+    {
+        if (!OperatingSystem.IsMacOS()) return name + ".dll";
+        bool arm = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
+        return Path.Combine(arm ? "osx-arm64" : "osx-x64", (name.StartsWith("lib", StringComparison.Ordinal) ? "" : "lib") + name + ".dylib");
     }
 }
 

@@ -177,7 +177,7 @@ internal sealed class ModelWindow : Form
 
     void Delete(ModelInfo m)
     {
-        if (MessageBox.Show(this, $"Delete {m.Label} ({ModelCatalog.FormatSize(m.Size)}) from this PC? Components that use it will ask for it again.",
+        if (MessageBox.Show(this, $"Delete {m.Label} ({ModelCatalog.FormatSize(m.Size)}) from this computer? Components that use it will ask for it again.",
                 "Delete model", MessageBoxButtons.YesNo, MessageBoxType.Question) != DialogResult.Yes) return;
         try
         {

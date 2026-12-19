@@ -4,6 +4,7 @@
        never shipped. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="'$(IsMac)' == 'true'">$(MacTargetFramework)</TargetFramework>
     <UsesWindowsForms>true</UsesWindowsForms>
     <AssemblyName>DDU.UR10.Robots</AssemblyName>
     <RootNamespace>DDU.UR10.RobotsAdapter</RootNamespace>

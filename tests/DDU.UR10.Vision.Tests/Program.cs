@@ -3,6 +3,7 @@ using DDU.UR10.Vision.Tests;
 
 // dotnet run -- [filter...]          unit tests (TestKit)
 // dotnet run -- import <folder> [store]   install models from a folder (as the Model window's Import)
+// dotnet run -- numbers <picture> [--download]   every model on one picture, compared with the numbers of Windows
 // dotnet run -- hub [options]         camera hub outside Rhino, for the conformance scripts and the Python tools
 // dotnet run -- robot <ip> <seconds> [--state <folder>]   live read-only check: camera frames located in the RTDE joint history
 // dotnet run -- qr <L|M|Q|H> <mask> <text>   QR matrix as 0/1 rows, for conformance/qr_check.py
@@ -23,6 +24,7 @@ if (Environment.GetEnvironmentVariable("DDU_UR10_VISION_RUNTIME") is null)
         }
 }
 if (args.Length > 0 && args[0] == "hub") return HubHost.Run(args[1..]);
+if (args.Length > 1 && args[0] == "numbers") return ModelNumbers.Run(args[1..]);
 if (args.Length >= 2 && args[0] == "import")
 {
     // dotnet run -- import <folder> [store]: the Model window's "Import from folder", outside Rhino

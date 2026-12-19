@@ -47,7 +47,7 @@ public sealed class ConnectFailureException : IOException
         ConnectFailureKind.Refused =>
             $"{host}:{port} refused the connection: the device is on, but the service on port {port} is not running or is disabled.",
         ConnectFailureKind.Timeout =>
-            $"{host}:{port} did not answer: check the IP address, the network cable, and that this PC is on the robot's subnet.",
+            $"{host}:{port} did not answer: check the IP address, the network cable, and that this computer is on the robot's subnet.",
         ConnectFailureKind.BlockedByFirewall =>
             $"Windows blocked the connection to {host}:{port}: a firewall rule stops this program from reaching that address.",
         // macOS 15 and later report "no route" when the user has not allowed local network access (Apple TN3179).

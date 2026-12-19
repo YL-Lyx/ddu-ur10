@@ -7,19 +7,31 @@ using DDU.UR10.TestKit;
 
 namespace DDU.UR10.Core.Tests;
 
-/// <summary>The stdio relay (DDU.UR10.AgentRelay.exe) against a real MCP server, as Claude Desktop or Codex start it.</summary>
+/// <summary>The stdio relay (DDU.UR10.AgentRelay) against a real MCP server, as Claude Desktop or Codex start it.</summary>
 public static class RelayTests
 {
     /// <summary>The relay of the same build configuration as this test run (PluginDir is baked in by the project file),
-    /// or the folder in DDU_UR10_PLUGIN_DIR, e.g. an installed package, to test the shipped copy.</summary>
-    static string RelayExe()
+    /// or the folder in DDU_UR10_PLUGIN_DIR, e.g. an installed package, to test the shipped copy. On macOS installed into
+    /// <paramref name="folder"/> first, with its start script. DDU_UR10_TEST_DOTNET: the .NET that the script has to use.</summary>
+    static string RelayPath(string folder)
     {
         string? dir = Environment.GetEnvironmentVariable("DDU_UR10_PLUGIN_DIR");
         if (string.IsNullOrEmpty(dir))
             dir = typeof(RelayTests).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
                 .Cast<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "PluginDir")?.Value;
         Assert.True(!string.IsNullOrEmpty(dir), "plugin folder known");
-        string exe = Path.Combine(dir!, OperatingSystem.IsWindows() ? "DDU.UR10.AgentRelay.exe" : "DDU.UR10.AgentRelay");
+        if (OperatingSystem.IsMacOS())
+        {
+            string script = AgentSetup.InstallRelay(dir!, Path.Combine(folder, "relay of Rhino"), mac: true)!;
+            Assert.True(script is not null, "relay in " + dir);
+            if (Environment.GetEnvironmentVariable("DDU_UR10_TEST_DOTNET") is { Length: > 0 } dotnet)
+            {
+                Assert.True(File.Exists(dotnet), dotnet);
+                File.WriteAllText(script!, AgentSetup.RelayScriptText(dotnet));
+            }
+            return script!;
+        }
+        string exe = Path.Combine(dir!, "DDU.UR10.AgentRelay.exe");
         Assert.True(File.Exists(exe), "relay built: " + exe);
         return exe;
     }
@@ -56,7 +68,8 @@ public static class RelayTests
 
         public Relay(string connectorFile)
         {
-            var psi = new ProcessStartInfo(RelayExe())
+            var (command, arguments) = AgentSetup.RelayCommand(RelayPath(Path.GetDirectoryName(connectorFile)!));
+            var psi = new ProcessStartInfo(command, arguments)
             {
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,

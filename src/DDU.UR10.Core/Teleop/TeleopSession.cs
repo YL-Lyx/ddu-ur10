@@ -89,7 +89,7 @@ public sealed class TeleopSession : IDisposable
     /// <summary>Touchpad (worker thread).</summary>
     public event Action<bool>? PanelToggled;
 
-    /// <param name="pad">Controller source; null creates a <see cref="PadReader"/> (Windows).</param>
+    /// <param name="pad">Controller source; null creates a <see cref="PadReader"/>.</param>
     /// <param name="arm">The arm; null in sim / rehearse creates a <see cref="SimArm"/> at the home pose.</param>
     public TeleopSession(TeleopMode mode, CellConfig? cell, IArmLink? arm = null, IPadSource? pad = null, IGripper? gripper = null)
     {
@@ -105,7 +105,6 @@ public sealed class TeleopSession : IDisposable
         engine = new TeleopEngine(mode, cell, tcpZ) { Gripper = gripper };
         if (pad is null)
         {
-            if (!PadSupport.Available) throw new PlatformNotSupportedException(PadSupport.Missing);
             this.pad = new PadReader();
             ownsPad = true;
         }

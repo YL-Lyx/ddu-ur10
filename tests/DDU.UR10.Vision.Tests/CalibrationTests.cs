@@ -1,9 +1,8 @@
-using System.Drawing;
-using System.Drawing.Imaging;
 using DDU.UR10.Core.Kinematics;
 using DDU.UR10.TestKit;
 using DDU.UR10.Vision.Calibration;
 using DDU.UR10.Vision.Geometry;
+using DDU.UR10.Vision.Imaging;
 
 namespace DDU.UR10.Vision.Tests;
 
@@ -239,36 +238,14 @@ public static class CalibrationTests
         Sharpness = 100, HiRequest = 1, Device = "rendered",
     };
 
-    static Bitmap Grey(byte[] grey, int w, int h)
+    static RgbImage Grey(byte[] grey, int w, int h)
     {
-        var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
-        var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
-        var row = new byte[data.Stride];
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++) row[3 * x] = row[3 * x + 1] = row[3 * x + 2] = grey[y * w + x];
-            System.Runtime.InteropServices.Marshal.Copy(row, 0, data.Scan0 + y * data.Stride, data.Stride);
-        }
-        bmp.UnlockBits(data);
-        return bmp;
+        var rgb = new byte[grey.Length * 3];
+        for (int i = 0; i < rgb.Length; i++) rgb[i] = grey[i / 3];
+        return new RgbImage(w, h, rgb);
     }
 
-    static byte[] Jpeg(byte[] grey, int w, int h)
-    {
-        using var bmp = Grey(grey, w, h);
-        using var ms = new MemoryStream();
-        var enc = ImageCodecInfo.GetImageEncoders().First(e => e.FormatID == ImageFormat.Jpeg.Guid);
-        using var p = new EncoderParameters(1);
-        p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 90L);
-        bmp.Save(ms, enc, p);
-        return ms.ToArray();
-    }
+    static byte[] Jpeg(byte[] grey, int w, int h) => ImageCodec.EncodeJpeg(Grey(grey, w, h), 90);
 
-    static byte[] Png(byte[] grey, int w, int h)
-    {
-        using var bmp = Grey(grey, w, h);
-        using var ms = new MemoryStream();
-        bmp.Save(ms, ImageFormat.Png);
-        return ms.ToArray();
-    }
+    static byte[] Png(byte[] grey, int w, int h) => ImageCodec.EncodePng(Grey(grey, w, h));
 }

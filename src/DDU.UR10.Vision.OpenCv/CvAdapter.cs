@@ -6,7 +6,7 @@ namespace DDU.UR10.Vision.OpenCv;
 /// <summary>
 /// The OpenCV calls of the calibration, with only framework types in the signatures (DDU.UR10.Vision binds them to
 /// delegates across load contexts). Pictures come in as encoded bytes (JPEG or PNG), decoded grey without EXIF
-/// rotation, as the rest of the plugin reads them. Dictionaries are OpenCV's predefined dictionary numbers.
+/// rotation, as the rest of the plugin reads them, or already decoded (macOS, see OpenCvHost.Picture). Dictionaries are OpenCV's predefined dictionary numbers.
 /// </summary>
 public static class CvAdapter
 {
@@ -14,6 +14,13 @@ public static class CvAdapter
 
     static Mat Grey(byte[] encoded)
     {
+        if (encoded.AsSpan().StartsWith("GREY"u8))
+        {
+            int w = BitConverter.ToInt32(encoded, 4), h = BitConverter.ToInt32(encoded, 8);
+            var grey = new Mat(h, w, MatType.CV_8UC1);
+            for (int y = 0; y < h; y++) System.Runtime.InteropServices.Marshal.Copy(encoded, 12 + y * w, grey.Ptr(y), w);
+            return grey;
+        }
         var m = Cv2.ImDecode(encoded, ImreadModes.Grayscale | ImreadModes.IgnoreOrientation);
         if (m.Empty()) throw new ArgumentException("The picture could not be decoded.");
         return m;

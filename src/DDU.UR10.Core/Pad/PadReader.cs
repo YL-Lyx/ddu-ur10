@@ -12,14 +12,13 @@ public enum PadReaderStatus { Stopped, Searching, Reading, Faulted }
 public readonly record struct PadStats(double RateHz, double MaxGapMs, long Accepted, long Repeated, long Rejected, double AgeMs);
 
 /// <summary>
-/// Raw-HID DualSense reader (DESIGN.md section 6). Its own thread drains the Windows report queue and keeps only the newest
+/// Raw-HID DualSense reader (DESIGN.md section 6). Its own thread drains the system's report queue and keeps only the newest
 /// valid report, stamped with <see cref="MonoClock"/> on arrival. The device is opened for reading only: no output or
 /// feature report is ever sent, so the Bluetooth report mode is never changed.
 /// One pad is bound per reader: after it disconnects, only the same device path is accepted again, until
 /// <see cref="Rebind"/> is called. USB is preferred over Bluetooth when binding.
 /// A report that repeats the previous sensor timestamp (USB and Bluetooth full mode) is not fresh and is not accepted.
 /// </summary>
-[SupportedOSPlatform("windows")]
 public sealed class PadReader : IPadSource
 {
     readonly object gate = new();
@@ -142,6 +141,25 @@ public sealed class PadReader : IPadSource
 
     void ReadDevice(PadDeviceInfo info, CancellationToken token)
     {
+        try
+        {
+            if (OperatingSystem.IsWindows()) ReadWindows(info, token);
+            else if (OperatingSystem.IsMacOS())
+                MacHid.Read(info.Path, info.ToString(), info.InputReportLength, Started, r => Accept(r.Span, info.Transport, MonoClock.Now), token);
+        }
+        finally { latest = null; }
+    }
+
+    void Started()
+    {
+        ResetStats();
+        status = PadReaderStatus.Reading;
+        lastError = null;
+    }
+
+    [SupportedOSPlatform("windows")]
+    void ReadWindows(PadDeviceInfo info, CancellationToken token)
+    {
         using SafeFileHandle h = HidNative.CreateFileW(info.Path, HidNative.GenericRead,
             HidNative.FileShareRead | HidNative.FileShareWrite, IntPtr.Zero, HidNative.OpenExisting,
             HidNative.FileFlagOverlapped, IntPtr.Zero);
@@ -156,9 +174,7 @@ public sealed class PadReader : IPadSource
         bool pending = false;
         try
         {
-            ResetStats();
-            status = PadReaderStatus.Reading;
-            lastError = null;
+            Started();
             while (!token.IsCancellationRequested)
             {
                 Marshal.StructureToPtr(new NativeOverlapped { EventHandle = signal.SafeWaitHandle.DangerousGetHandle() }, overlapped, false);
@@ -190,7 +206,6 @@ public sealed class PadReader : IPadSource
             }
             Marshal.FreeHGlobal(overlapped);
             Marshal.FreeHGlobal(buffer);
-            latest = null;
         }
     }
 

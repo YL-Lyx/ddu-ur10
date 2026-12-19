@@ -4,6 +4,7 @@
        SDK-style globbing: new .cs files are picked up without editing this file. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="'$(IsMac)' == 'true'">$(MacTargetFramework)</TargetFramework>
     <UsesWindowsForms>true</UsesWindowsForms>
     <AssemblyName>DDU_UR10</AssemblyName>
     <RootNamespace>DDU.UR10.GH</RootNamespace>

@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 
 namespace DDU.UR10.MacCheck;
@@ -40,28 +42,64 @@ sealed class ManagedFile
     public string? ForwardedTo(string type) => forwarded.GetValueOrDefault(type.Split('+')[0]);
 
     /// <summary>The platform in TargetPlatformAttribute, e.g. "Windows7.0"; null for a plain net8.0 build.</summary>
-    public string? TargetPlatform
+    public string? TargetPlatform => Reader.GetAssemblyDefinition().GetCustomAttributes()
+        .Select(h => TextArgument(h, "System.Runtime.Versioning.TargetPlatformAttribute")).FirstOrDefault(p => p is not null);
+
+    public IEnumerable<(string Module, string Function, bool WindowsOnly)> NativeCalls() =>
+        from t in Reader.TypeDefinitions
+        from m in Reader.GetTypeDefinition(t).GetMethods()
+        let i = Reader.GetMethodDefinition(m).GetImport()
+        where !i.Module.IsNil
+        select (Reader.GetString(Reader.GetModuleReference(i.Module).Name), Reader.GetString(i.Name), IsWindowsOnly(m));
+
+    /// <summary>The members and types that code for every system uses, and those that only methods marked
+    /// [SupportedOSPlatform("windows")] use. .NET looks a member up when the method that uses it first runs, so the
+    /// second kind may be missing on macOS.</summary>
+    public (HashSet<EntityHandle> Everywhere, HashSet<EntityHandle> WindowsOnly) UsedByCode()
     {
-        get
-        {
-            foreach (var h in Reader.GetAssemblyDefinition().GetCustomAttributes())
+        var everywhere = new HashSet<EntityHandle>();
+        var windows = new HashSet<EntityHandle>();
+        foreach (var t in Reader.TypeDefinitions)
+            foreach (var m in Reader.GetTypeDefinition(t).GetMethods())
             {
-                var a = Reader.GetCustomAttribute(h);
-                if (a.Constructor.Kind != HandleKind.MemberReference) continue;
-                if (ResolveParent(Reader.GetMemberReference((MemberReferenceHandle)a.Constructor).Parent) is not var (_, type)) continue;
-                if (type != "System.Runtime.Versioning.TargetPlatformAttribute") continue;
-                var value = Reader.GetBlobReader(a.Value);
-                value.ReadUInt16();
-                return value.ReadSerializedString();
+                int rva = Reader.GetMethodDefinition(m).RelativeVirtualAddress;
+                if (rva == 0) continue;
+                var into = IsWindowsOnly(m) ? windows : everywhere;
+                foreach (int token in Il.Tokens(pe.GetMethodBody(rva).GetILReader()))
+                {
+                    var h = (EntityHandle)MetadataTokens.Handle(token);
+                    if (h.Kind == HandleKind.MethodSpecification) h = Reader.GetMethodSpecification((MethodSpecificationHandle)h).Method;
+                    if (h.Kind is HandleKind.MemberReference or HandleKind.TypeReference) into.Add(h);
+                    if (h.Kind == HandleKind.MemberReference && Reader.GetMemberReference((MemberReferenceHandle)h).Parent is { Kind: HandleKind.TypeReference } parent)
+                        into.Add(parent);
+                }
             }
-            return null;
-        }
+        windows.ExceptWith(everywhere);
+        return (everywhere, windows);
     }
 
-    public IEnumerable<string> NativeModules() =>
-        Reader.TypeDefinitions.SelectMany(t => Reader.GetTypeDefinition(t).GetMethods())
-            .Select(m => Reader.GetMethodDefinition(m).GetImport()).Where(i => !i.Module.IsNil)
-            .Select(i => Reader.GetString(Reader.GetModuleReference(i.Module).Name)).Distinct();
+    bool IsWindowsOnly(MethodDefinitionHandle method)
+    {
+        var m = Reader.GetMethodDefinition(method);
+        if (Marked(m.GetCustomAttributes())) return true;
+        for (var t = m.GetDeclaringType(); !t.IsNil; t = Reader.GetTypeDefinition(t).GetDeclaringType())
+            if (Marked(Reader.GetTypeDefinition(t).GetCustomAttributes())) return true;
+        return false;
+
+        bool Marked(CustomAttributeHandleCollection attributes) => attributes.Any(h =>
+            TextArgument(h, "System.Runtime.Versioning.SupportedOSPlatformAttribute")?.StartsWith("windows", StringComparison.OrdinalIgnoreCase) == true);
+    }
+
+    /// <summary>The text an attribute of this type was given; null when it is another attribute.</summary>
+    string? TextArgument(CustomAttributeHandle h, string attribute)
+    {
+        var a = Reader.GetCustomAttribute(h);
+        if (a.Constructor.Kind != HandleKind.MemberReference) return null;
+        if (ResolveParent(Reader.GetMemberReference((MemberReferenceHandle)a.Constructor).Parent) is not var (_, type) || type != attribute) return null;
+        var value = Reader.GetBlobReader(a.Value);
+        value.ReadUInt16();
+        return value.ReadSerializedString();
+    }
 
     public (string Assembly, string Type) Resolve(TypeReferenceHandle h)
     {
@@ -93,15 +131,30 @@ sealed class ManagedFile
         ? m.DecodeFieldSignature(Names.Instance, null)
         : Names.Method(m.DecodeMethodSignature(Names.Instance, null));
 
-    /// <summary>Signatures of the members with this name that the type itself declares.</summary>
-    public IEnumerable<string> Declared(TypeDefinitionHandle type, string name, bool field)
+    /// <summary>The members with this name that the type itself declares: signature, and whether the method only throws
+    /// (Rhino for Mac has members of System.Drawing and Windows Forms that are there but not written).</summary>
+    public IEnumerable<(string Signature, bool OnlyThrows)> Declared(TypeDefinitionHandle type, string name, bool field)
     {
         var t = Reader.GetTypeDefinition(type);
         return field
             ? t.GetFields().Select(Reader.GetFieldDefinition).Where(f => Reader.GetString(f.Name) == name)
-                .Select(f => f.DecodeSignature(Names.Instance, null))
+                .Select(f => (f.DecodeSignature(Names.Instance, null), false))
             : t.GetMethods().Select(Reader.GetMethodDefinition).Where(m => Reader.GetString(m.Name) == name)
-                .Select(m => Names.Method(m.DecodeSignature(Names.Instance, null)));
+                .Select(m => (Names.Method(m.DecodeSignature(Names.Instance, null)), OnlyThrows(m)));
+    }
+
+    /// <summary>The method creates a "not implemented" or "not supported" exception, throws it, and does nothing else.</summary>
+    bool OnlyThrows(MethodDefinition m)
+    {
+        if (m.RelativeVirtualAddress == 0) return false;
+        var code = pe.GetMethodBody(m.RelativeVirtualAddress).GetILReader();
+        if (code.Length > 24) return false;
+        var bytes = code.ReadBytes(code.Length);
+        if (bytes.Length == 0 || bytes[^1] != 0x7A) return false;   // throw
+        code.Reset();
+        return Il.Tokens(code).Select(t => (EntityHandle)MetadataTokens.Handle(t)).Where(h => h.Kind == HandleKind.MemberReference)
+            .Select(h => ResolveParent(Reader.GetMemberReference((MemberReferenceHandle)h).Parent)?.Type)
+            .Any(t => t is "System.NotImplementedException" or "System.NotSupportedException" or "System.PlatformNotSupportedException");
     }
 
     /// <summary>The base type and, for an interface, the interfaces it extends.</summary>
@@ -113,6 +166,38 @@ sealed class ManagedFile
         foreach (var p in parents)
             if (p.Kind == HandleKind.TypeDefinition) yield return (Name, Names.Of(Reader, (TypeDefinitionHandle)p), false);
             else if (ResolveParent(p) is var (assembly, name)) yield return (assembly, name, p.Kind == HandleKind.TypeSpecification);
+    }
+}
+
+/// <summary>Finds the metadata tokens in a method's code.</summary>
+static class Il
+{
+    static readonly Dictionary<short, OperandType> Operands = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Select(f => (OpCode)f.GetValue(null)!).ToDictionary(o => o.Value, o => o.OperandType);
+
+    public static IEnumerable<int> Tokens(BlobReader code)
+    {
+        var tokens = new List<int>();
+        while (code.RemainingBytes > 0)
+        {
+            int b = code.ReadByte();
+            short op = b == 0xFE ? unchecked((short)(0xFE00 | code.ReadByte())) : (short)b;
+            switch (Operands[op])
+            {
+                case OperandType.InlineNone: break;
+                case OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar: code.ReadByte(); break;
+                case OperandType.InlineVar: code.ReadInt16(); break;
+                case OperandType.InlineI8 or OperandType.InlineR: code.ReadInt64(); break;
+                case OperandType.InlineSwitch:
+                    for (int n = code.ReadInt32(); n > 0; n--) code.ReadInt32();
+                    break;
+                case OperandType.InlineField or OperandType.InlineMethod or OperandType.InlineTok or OperandType.InlineType:
+                    tokens.Add(code.ReadInt32());
+                    break;
+                default: code.ReadInt32(); break;
+            }
+        }
+        return tokens;
     }
 }
 
@@ -148,8 +233,9 @@ sealed class Libraries(string[] folders)
     }
 
     /// <summary>True when the type or one of its bases declares the member. Bases in .NET itself are looked up by name.</summary>
-    public bool HasMember(string assembly, string type, string name, string signature, bool field)
+    public bool HasMember(string assembly, string type, string name, string signature, bool field, out bool onlyThrows)
     {
+        onlyThrows = false;
         var open = new Queue<(string Assembly, string Type, bool Generic)>([(assembly, type, false)]);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (open.TryDequeue(out var at))
@@ -157,9 +243,14 @@ sealed class Libraries(string[] folders)
             if (!seen.Add(at.Type)) continue;
             if (FindType(at.Assembly, at.Type) is var (file, handle))
             {
-                var declared = file.Declared(handle, name, field);
                 // In a generic base the parameters are written !0, so only the number of parameters can be compared.
-                if (at.Generic ? declared.Any(d => Names.Count(d) == Names.Count(signature)) : declared.Contains(signature)) return true;
+                var declared = file.Declared(handle, name, field)
+                    .Where(d => at.Generic ? Names.Count(d.Signature) == Names.Count(signature) : d.Signature == signature).ToList();
+                if (declared.Count > 0)
+                {
+                    onlyThrows = declared.All(d => d.OnlyThrows);
+                    return true;
+                }
                 if (name is ".ctor" or ".cctor") return false;
                 foreach (var b in file.Bases(handle)) open.Enqueue(b);
             }

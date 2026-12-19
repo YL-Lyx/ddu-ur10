@@ -34,7 +34,7 @@
   <div id="badge">Camera off</div>
   <div id="seen"></div><div id="seenText"></div>
   <div id="pair">
-    <div>Enter the 8-digit code shown on the PC<br><span style="color:#a9b2bf;font-size:14px">or scan the QR code on the PC</span></div>
+    <div>Enter the 8-digit code shown on the computer<br><span style="color:#a9b2bf;font-size:14px">or scan the QR code on the computer</span></div>
     <input id="pin" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="Pairing code">
     <button id="pairBtn">Pair</button>
     <div id="msg" role="alert"></div>
@@ -43,7 +43,7 @@
 <div id="bar">
   <button id="start">Open camera</button>
   <button id="flip" aria-label="Switch front and back camera">Switch camera</button>
-  <p id="note">Keep this page in front and the screen on. The screen flashes yellow each time a tool on the PC takes a picture.</p>
+  <p id="note">Keep this page in front and the screen on. The screen flashes yellow each time a tool on the computer takes a picture.</p>
 </div>
 <script>
 const $=id=>document.getElementById(id), sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -71,7 +71,7 @@ async function init(){
       return;
     }
     if(k && await pair(k)) return;
-  }catch(e){ $('msg').textContent='Cannot reach the PC. Reload the page to try again.'; }
+  }catch(e){ $('msg').textContent='Cannot reach the computer. Reload the page to try again.'; }
   showPair(true);
 }
 $('pairBtn').onclick=()=>{$('msg').textContent='';pair($('pin').value.trim())};
@@ -115,7 +115,7 @@ function flash(){
 }
 const gathered=pc=>new Promise(r=>{ const ok=()=>pc.iceGatheringState==='complete'&&r();
   pc.onicegatheringstatechange=ok; ok(); setTimeout(r,1500); });
-async function offerTo(id){                    // lowest-latency direct connection to the PC preview
+async function offerTo(id){                    // lowest-latency direct connection to the computer preview
   if(pcs.has(id)||!stream||!window.RTCPeerConnection) return;
   const pc=new RTCPeerConnection({iceServers:[]}); pcs.set(id,pc);
   const drop=()=>{ pc.close(); pcs.delete(id); };
@@ -161,8 +161,8 @@ async function send(blob,t0,no,hiId){
       if(lag>300&&side>480) side-=40; else if(lag<150&&side<960) side+=20;   // smaller pictures on a slow network
     }
     const direct=[...pcs.values()].some(p=>p.connectionState==='connected');
-    badge(direct?'Direct connection to the PC':'Sending to the PC · about '+Math.round(lag)+' ms','on');
-  }catch(e){ if(running){ badge('Disconnected from the PC, reconnecting…','err'); holdUntil=performance.now()+800; } }
+    badge(direct?'Direct connection to the computer':'Sending to the computer · about '+Math.round(lag)+' ms','on');
+  }catch(e){ if(running){ badge('Disconnected from the computer, reconnecting…','err'); holdUntil=performance.now()+800; } }
   finally{ clearTimeout(timer); inflight--; }
 }
 async function loop(){

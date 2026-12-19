@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using DDU.UR10.Core.Time;
 
 namespace DDU.UR10.Core.Teleop;
@@ -35,7 +36,7 @@ public sealed class PreciseTicker : IDisposable
         {
             double left = MonoClock.SecondsBetween(MonoClock.Now, deadline);
             if (left <= 0) return;
-            if (timer != 0 && left > 0.0003)
+            if (OperatingSystem.IsWindows() && timer != 0 && left > 0.0003)
             {
                 long due = -(long)((left - 0.0002) * 1e7);   // relative, 100 ns units
                 if (due < 0 && SetWaitableTimerEx(timer, ref due, 0, 0, 0, 0, 0))
@@ -51,23 +52,27 @@ public sealed class PreciseTicker : IDisposable
 
     public void Dispose()
     {
-        if (timer != 0)
+        if (OperatingSystem.IsWindows() && timer != 0)
         {
             CloseHandle(timer);
             timer = 0;
         }
     }
 
+    [SupportedOSPlatform("windows")]
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern nint CreateWaitableTimerExW(nint attributes, string? name, uint flags, uint access);
 
+    [SupportedOSPlatform("windows")]
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool SetWaitableTimerEx(nint timer, ref long dueTime, int period, nint completion, nint arg, nint wakeContext, uint tolerableDelay);
 
+    [SupportedOSPlatform("windows")]
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern uint WaitForSingleObject(nint handle, uint milliseconds);
 
+    [SupportedOSPlatform("windows")]
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool CloseHandle(nint handle);

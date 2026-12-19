@@ -33,6 +33,20 @@ public static class OsShell
         ? new ProcessStartInfo("/usr/bin/open", [url])
         : new ProcessStartInfo(url) { UseShellExecute = true };
 
+    /// <summary>Selects a file in Explorer or Finder.</summary>
+    public static void ShowFile(string file) => Start(ShowCommand(file, OperatingSystem.IsMacOS()));
+
+    internal static ProcessStartInfo ShowCommand(string file, bool mac) => mac
+        ? new ProcessStartInfo("/usr/bin/open", ["-R", file])
+        : new ProcessStartInfo("explorer.exe", $"/select,\"{file}\"");
+
+    /// <summary>macOS: opens a file with the program its type belongs to; false when there is none.</summary>
+    public static bool OpenOnMac(string file)
+    {
+        using var p = Process.Start(new ProcessStartInfo("/usr/bin/open", [file]));
+        return p is not null && p.WaitForExit(10_000) && p.ExitCode == 0;
+    }
+
     static void Start(ProcessStartInfo command)
     {
         using var p = Process.Start(command);

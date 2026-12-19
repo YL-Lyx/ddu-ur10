@@ -1,7 +1,9 @@
-# Can the plugin build that ships also run in Rhino for Mac?
-# 1. Windows: builds the plugin as for a release, against McNeel's reference packages (no Rhino installed).
-# 2. macOS: compares every call of that build with the libraries inside Rhino 8 and Rhino 9 for Mac, runs the tests that
-#    need no Rhino, and compiles the plugin against Rhino for Mac.
+# The packages for Rhino for Mac: built on Windows, installed and tested on Macs.
+# 1. Windows: builds both Mac packages (DDU-UR10, DDU-UR10-Vision) with the release scripts, against McNeel's reference
+#    packages (no Rhino installed), and checks their contents.
+# 2. macOS, Rhino 8 and 9, Apple and Intel: installs both with Rhino's own Yak, compares every call of the plugin with the
+#    libraries inside Rhino for Mac, and runs the tests that need no Rhino window with the packaged files, on Rhino's own
+#    .NET. Then every vision model is downloaded and run, and compared with the numbers of a Windows run.
 # Rhino is only unpacked, never started: no licence and no account. Nothing is published.
 name: macOS
 
@@ -26,15 +28,15 @@ env:
 
 jobs:
   build:
-    name: Build on Windows
+    name: Build the Mac packages
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
-      - name: Reference assemblies
+      - name: Reference assemblies and Yak
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/ref" && cd "$RUNNER_TEMP/ref"
@@ -43,67 +45,114 @@ jobs:
             7z x -y -bso0 -o$p $p.zip
           done
           curl -fsSL --retry 3 -o robots.zip "$ROBOTS_YAK" && 7z x -y -bso0 -orobots robots.zip
+          curl -fsSL --retry 3 -o yak.exe https://files.mcneel.com/yak/tools/latest/yak.exe
           ls */lib/net7.0/*.dll robots/Robots.*
-      - name: Build the plugin
-        shell: bash
+      - name: DDU-UR10 for Mac
+        shell: pwsh
         run: |
-          ref="$(cygpath -m "$RUNNER_TEMP")/ref"
-          for p in src/DDU.UR10.GH src/DDU.UR10.Robots tools/DDU.UR10.AgentRelay; do
-            dotnet build $p -c Release -v minimal "-p:RhinoSystemDir=$ref/rhinocommon/lib/net7.0" \
-              "-p:GrasshopperDir=$ref/grasshopper/lib/net7.0" "-p:RobotsDir=$ref/robots"
-          done
+          $ref = "$env:RUNNER_TEMP/ref"; $out = "$env:RUNNER_TEMP/release"
+          ./packaging/Build-Package.ps1 -RhinoMajor 8 -Platform mac -RhinoSystemDir "$ref/rhinocommon/lib/net7.0" `
+            -GrasshopperDir "$ref/grasshopper/lib/net7.0" -RobotsDir "$ref/robots" -Yak "$ref/yak.exe" -OutRoot $out
+          $package = (Get-ChildItem $out -Recurse -Filter *.yak).FullName
+          ./packaging/Test-Package.ps1 -Package $package
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory packages | Out-Null
+          Copy-Item "$(Split-Path $package)/*" packages -Exclude *.log
+      - name: DDU-UR10-Vision for Mac
+        shell: pwsh
+        run: |
+          ./packaging/vision/build.ps1 -Platform mac -Yak "$env:RUNNER_TEMP/ref/yak.exe"
+          Copy-Item artifacts/packages/*.yak packages
       - uses: actions/upload-artifact@v7
         with:
-          name: plugin
-          path: artifacts/plugin/Release
+          name: mac-packages
+          path: packages
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
   mac:
-    name: Rhino ${{ matrix.rhino }} for Mac
+    name: Rhino ${{ matrix.rhino }} for Mac (${{ matrix.cpu }})
     needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { rhino: 8, os: macos-15 }
-          - { rhino: 9, os: macos-26 }
+          - { rhino: 8, cpu: Apple, os: macos-15 }
+          - { rhino: 8, cpu: Intel, os: macos-15-intel }
+          - { rhino: 9, cpu: Apple, os: macos-15 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: |
+            8.0.x
+            9.0.x
       - uses: actions/download-artifact@v8
         with:
-          name: plugin
-          path: plugin
-      - name: Unpack Rhino and Robots
+          name: mac-packages
+          path: packages
+      - name: Unpack Rhino
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o rhino.dmg "https://www.rhino3d.com/www-api/download/direct?slug=rhino-for-mac/${{ matrix.rhino }}/latest"
           hdiutil attach rhino.dmg -nobrowse -readonly -quiet -mountpoint "$RUNNER_TEMP/rhino"
-          curl -fsSL --retry 3 -o robots.zip "$ROBOTS_YAK" && unzip -q robots.zip -d robots
           app="$(ls -d "$RUNNER_TEMP"/rhino/*.app | head -1)"
           libs="$app/Contents/Frameworks/RhCore.framework/Versions/Current/Resources"
+          case "$(uname -m)" in arm64) dotnet="$libs/dotnet/arm64/dotnet" ;; *) dotnet="$libs/dotnet/x86_64/dotnet" ;; esac
           echo "$app: $(defaults read "$app/Contents/Info" CFBundleShortVersionString)"
-          ls -d "$libs/ManagedPlugIns/GrasshopperPlugin.rhp"
+          ls -d "$libs/ManagedPlugIns/GrasshopperPlugin.rhp" "$dotnet" "$app/Contents/Resources/bin/yak"
           {
+            echo "YAK=$app/Contents/Resources/bin/yak"
             echo "RHINO_LIBS=$libs"
             echo "GRASSHOPPER_LIBS=$libs/ManagedPlugIns/GrasshopperPlugin.rhp"
-            echo "ROBOTS_LIBS=$RUNNER_TEMP/robots"
+            echo "RHINO_DOTNET=$dotnet"
           } >> "$GITHUB_ENV"
-      - name: Calls of the Windows build exist in Rhino for Mac
-        run: dotnet run --project tests/DDU.UR10.MacCheck -- plugin "$RHINO_LIBS" "$GRASSHOPPER_LIBS" "$ROBOTS_LIBS"
+      - name: Install the packages with Rhino's Yak
+        run: |
+          curl -fsSL --retry 3 -o "packages/$(basename "$ROBOTS_YAK")" "$ROBOTS_YAK"
+          for p in robots ddu-ur10 ddu-ur10-vision; do "$YAK" install --source "$PWD/packages" $p; done
+          "$YAK" list
+          root="$HOME/Library/Application Support/McNeel/Rhinoceros/packages/${{ matrix.rhino }}.0"
+          find "$root" -maxdepth 3 | sort
+          folder() { find "$root" -type f -name "$1" -exec dirname {} \; | head -1; }
+          {
+            echo "DDU_UR10_PLUGIN_DIR=$(folder DDU_UR10.gha)"
+            echo "DDU_UR10_VISION_RUNTIME=$(folder DDU.UR10.Vision.Onnx.dll)"
+            echo "ROBOTS_LIBS=$(folder Robots.gha)"
+          } | tee -a "$GITHUB_ENV"
+      - name: Calls of the package exist in Rhino for Mac
+        run: dotnet run --project tests/DDU.UR10.MacCheck -- "$DDU_UR10_PLUGIN_DIR" "$RHINO_LIBS" "$GRASSHOPPER_LIBS" "$ROBOTS_LIBS"
+      - name: Build the tests and put the packaged files in
+        id: tests
+        run: |
+          dotnet build tests/DDU.UR10.Core.Tests -v minimal
+          dotnet build tests/DDU.UR10.Vision.Tests -v minimal "-p:RhinoSystemDir=$RHINO_LIBS"
+          core="$(ls "$PWD"/tests/DDU.UR10.Core.Tests/bin/Debug/*/DDU.UR10.Core.Tests.dll)"
+          vision="$(ls "$PWD"/tests/DDU.UR10.Vision.Tests/bin/Debug/*/DDU.UR10.Vision.Tests.dll)"
+          cp "$DDU_UR10_PLUGIN_DIR/DDU.UR10.Core.dll" "$(dirname "$core")"
+          cp "$DDU_UR10_PLUGIN_DIR/DDU.UR10.Core.dll" "$DDU_UR10_PLUGIN_DIR/DDU.UR10.Vision.dll" "$(dirname "$vision")"
+          "$RHINO_DOTNET" --list-runtimes
+          {
+            echo "CORE_TESTS=$core"
+            echo "VISION_TESTS=$vision"
+            echo "DOTNET_ROLL_FORWARD=LatestMajor"
+            echo "DDU_UR10_TEST_DOTNET=$RHINO_DOTNET"
+          } >> "$GITHUB_ENV"
       - name: Core tests
-        if: success() || failure()
-        run: dotnet run --project tests/DDU.UR10.Core.Tests
-      - name: Vision tests with Rhino's drawing library
-        if: success() || failure()
-        run: dotnet run --project tests/DDU.UR10.Vision.Tests "-p:RhinoSystemDir=$RHINO_LIBS"
-      - name: Compile against Rhino for Mac
-        if: success() || failure()
+        if: always() && steps.tests.outcome == 'success'
+        run: env -u DOTNET_ROOT "$RHINO_DOTNET" "$CORE_TESTS"
+      - name: Vision tests
+        if: always() && steps.tests.outcome == 'success'
+        run: env -u DOTNET_ROOT "$RHINO_DOTNET" "$VISION_TESTS"
+      - name: Every vision model, compared with Windows
+        if: always() && steps.tests.outcome == 'success' && matrix.rhino == 8
+        run: |
+          curl -fsSL --retry 3 -o picture.jpg https://raw.githubusercontent.com/open-mmlab/mmpose/v1.3.2/tests/data/coco/000000000785.jpg
+          env -u DOTNET_ROOT "$RHINO_DOTNET" "$VISION_TESTS" numbers picture.jpg --download
+      - name: The source compiles against Rhino for Mac
+        if: always() && steps.tests.outcome == 'success'
         run: |
           for p in src/DDU.UR10.GH src/DDU.UR10.Robots; do
             dotnet build $p -v minimal "-p:RhinoSystemDir=$RHINO_LIBS" "-p:GrasshopperDir=$GRASSHOPPER_LIBS" "-p:RobotsDir=$ROBOTS_LIBS"

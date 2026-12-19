@@ -2,22 +2,32 @@
   <!-- Owned by the vision session. The only code that touches OpenCV: ChArUco and AprilTag detection, camera and
        hand-eye calibration, PnP. Like DDU.UR10.Vision.Onnx it goes into the optional Yak package DDU-UR10-Vision, never
        into DDU-UR10. It references nothing of ours: DDU.UR10.Vision binds its static methods to delegates with only
-       framework types, in its own load context. -->
+       framework types, in its own load context. macOS: VisionPlatform=mac, native libraries in osx-arm64 and osx-x64. -->
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(VisionPlatform)' != 'mac'">net8.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(VisionPlatform)' == 'mac'">net8.0</TargetFramework>
     <RootNamespace>DDU.UR10.Vision.OpenCv</RootNamespace>
     <AssemblyName>DDU.UR10.Vision.OpenCv</AssemblyName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(VisionPlatform)' != 'mac'">win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-    <OutDir>$(MSBuildThisFileDirectory)..\..\artifacts\vision\$(Configuration)\</OutDir>
+    <OutDir>$(VisionOutDir)</OutDir>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="OpenCvSharp4" Version="4.14.0.20261127" PrivateAssets="all" />
-    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.14.0.20261127" PrivateAssets="all" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.14.0.20261127" PrivateAssets="all" Condition="'$(VisionPlatform)' != 'mac'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(VisionPlatform)' == 'mac'">
+    <PackageReference Include="OpenCvSharp4.runtime.osx.arm64" Version="4.14.0.20261127" PrivateAssets="all" ExcludeAssets="native;build" GeneratePathProperty="true" />
+    <PackageReference Include="OpenCvSharp4.runtime.osx.x64" Version="4.14.0.20261127" PrivateAssets="all" ExcludeAssets="native;build" GeneratePathProperty="true" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(VisionPlatform)' == 'mac' and '$(PkgOpenCvSharp4_runtime_osx_arm64)' != ''">
+    <None Include="$(PkgOpenCvSharp4_runtime_osx_arm64)/runtimes/osx-arm64/native/libOpenCvSharpExtern.dylib" Link="osx-arm64/libOpenCvSharpExtern.dylib" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(PkgOpenCvSharp4_runtime_osx_x64)/runtimes/osx-x64/native/libOpenCvSharpExtern.dylib" Link="osx-x64/libOpenCvSharpExtern.dylib" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The FFmpeg video plugin of OpenCV (30 MB) is not needed: pictures come in as JPEG bytes. -->
   <Target Name="LeaveOutVideo" AfterTargets="ResolvePackageAssets">
