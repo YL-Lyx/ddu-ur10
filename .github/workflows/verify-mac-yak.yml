@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: https://test.yak.rhino3d.com
+  SOURCE: https://yak.rhino3d.com
 jobs:
   verify:
     strategy:
@@ -20,6 +20,11 @@ jobs:
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
       - name: Unpack Rhino
         run: |
           cd "$RUNNER_TEMP"
@@ -65,3 +70,39 @@ jobs:
             done
           done
           dotnet run --project tests/DDU.UR10.MacCheck -- "$plugin" "$RHINO_LIBS" "$GRASSHOPPER_LIBS" "$robots"
+          echo "DDU_UR10_PLUGIN_DIR=$plugin" >> "$GITHUB_ENV"
+          echo "DDU_UR10_VISION_RUNTIME=$vision" >> "$GITHUB_ENV"
+      - name: Build the tests and put the packaged files in
+        id: tests
+        run: |
+          dotnet build tests/DDU.UR10.Core.Tests -v minimal
+          dotnet build tests/DDU.UR10.Vision.Tests -v minimal "-p:RhinoSystemDir=$RHINO_LIBS"
+          core="$(ls "$PWD"/tests/DDU.UR10.Core.Tests/bin/Debug/*/DDU.UR10.Core.Tests.dll)"
+          vision="$(ls "$PWD"/tests/DDU.UR10.Vision.Tests/bin/Debug/*/DDU.UR10.Vision.Tests.dll)"
+          cp "$DDU_UR10_PLUGIN_DIR/DDU.UR10.Core.dll" "$(dirname "$core")"
+          cp "$DDU_UR10_PLUGIN_DIR/DDU.UR10.Core.dll" "$DDU_UR10_PLUGIN_DIR/DDU.UR10.Vision.dll" "$(dirname "$vision")"
+          "$RHINO_DOTNET" --list-runtimes
+          {
+            echo "CORE_TESTS=$core"
+            echo "VISION_TESTS=$vision"
+            echo "DOTNET_ROLL_FORWARD=LatestMajor"
+            echo "DDU_UR10_TEST_DOTNET=$RHINO_DOTNET"
+          } >> "$GITHUB_ENV"
+      - name: Core tests
+        if: always() && steps.tests.outcome == 'success'
+        run: env -u DOTNET_ROOT "$RHINO_DOTNET" "$CORE_TESTS"
+      - name: Controller, with a stand-in for the DualSense
+        if: always() && steps.tests.outcome == 'success'
+        run: |
+          clang -Wall -Werror -dynamiclib -o fakepad.dylib tests/DDU.UR10.Core.Tests/Mac/fakepad.c -framework CoreFoundation -framework IOKit
+          # Rhino's dotnet does not take inserted libraries; the one of the SDK does.
+          DDU_UR10_TEST_PAD=1 FAKEPAD_UNPLUG_AFTER=750 DYLD_INSERT_LIBRARIES="$PWD/fakepad.dylib" "$DOTNET_ROOT/dotnet" "$CORE_TESTS" PadReaderTests
+      - name: Vision tests
+        if: always() && steps.tests.outcome == 'success'
+        run: env -u DOTNET_ROOT "$RHINO_DOTNET" "$VISION_TESTS"
+      - name: Every vision model, compared with Windows
+        if: always() && steps.tests.outcome == 'success'
+        run: |
+          curl -fsSL --retry 3 -o picture.jpg https://raw.githubusercontent.com/open-mmlab/mmpose/v1.3.2/tests/data/coco/000000000785.jpg
+          # Without DDU_UR10_VISION_RUNTIME: the plugin itself has to find the installed DDU-UR10-Vision package.
+          env -u DOTNET_ROOT -u DDU_UR10_VISION_RUNTIME "$RHINO_DOTNET" "$VISION_TESTS" numbers picture.jpg --download
