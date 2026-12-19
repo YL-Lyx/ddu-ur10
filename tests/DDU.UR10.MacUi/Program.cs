@@ -87,6 +87,13 @@ Console.WriteLine("Components");
 Check("Robots", () =>
 {
     Load("Robots");   // Grasshopper does this when it loads the Robots plugin
+    // Grasshopper's list of plugins reads Rhino's folders when it is made; here it is an empty one.
+    var serverType = Class(grasshopper, "Grasshopper.Kernel.GH_ComponentServer");
+    object server = RuntimeHelpers.GetUninitializedObject(serverType);
+    GC.SuppressFinalize(server);
+    var plugins = serverType.GetField("_assemblies", Any)!;
+    plugins.SetValue(server, Activator.CreateInstance(plugins.FieldType));
+    Field(Class(grasshopper, "Grasshopper.Instances"), serverType).SetValue(null, server);
     string status = (string)Class(gha, "DDU.UR10.GH.Bridge.RobotsBridge").GetProperty("Status")!.GetValue(null)!;
     return System.Text.RegularExpressions.Regex.IsMatch(status, @"^Robots 2\.[\d.]+$") ? status : throw new InvalidOperationException(status);
 });

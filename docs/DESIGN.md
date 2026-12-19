@@ -429,8 +429,8 @@ plugin hands OpenCV grey pixels instead of a JPEG, so no picture decoder of Open
    - the Core and Vision tests run with the installed DLLs on Rhino's own .NET; the relay is started by its script;
    - a stand-in for the DualSense (`tests/DDU.UR10.Core.Tests/Mac/fakepad.c`) is read, unplugged and plugged in again;
    - all nine vision models are downloaded by the plugin and run on one picture; 35 numbers must be as on Windows;
-   - a small Mac app (`tests/DDU.UR10.MacUi`) makes and draws every component, reads its menu, opens the plugin's windows
-     and checks the colours of the preview pictures, with the libraries inside Rhino for Mac. The pictures are kept as the
+   - a small Mac app (`tests/DDU.UR10.MacUi`) makes and draws every component, reads its menu, opens the plugin's windows,
+     connects to the Robots plugin and checks the colours of the preview pictures, with the libraries inside Rhino for Mac. The pictures are kept as the
      artifacts `pictures-rhino8` and `pictures-rhino9`.
 
 Rhino itself is not started there, because it needs a licence: solving a definition, the geometry in the viewport, a real
