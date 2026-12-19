@@ -1,3 +1,25 @@
+# DDU-UR10 0.3.0 and DDU-UR10-Vision 0.2.0 – release notes (draft, not published)
+
+**New: Rhino 8 for Mac** (8.31 or later, Apple and Intel processors). Every component is there; definitions and component
+identities are the same on both systems. Install it as on Windows: [INSTALL.md](INSTALL.md).
+
+On a Mac:
+- UR Teleop reads the DualSense over a USB data cable or Bluetooth, without a driver.
+- Agent Connector connects Claude Desktop, Codex and Claude Code; the relay uses the .NET inside Rhino.
+- DDU-UR10-Vision runs all models on the processor, not on the graphics chip. On GitHub's small virtual Macs one picture
+  took about 1 to 2 s for Detect Objects, 8 to 14 s for a text search and 6 to 49 s for a depth picture.
+
+**Windows**
+- Search by text (OWLv2) now also works on PCs without a usable DirectX 12 graphics card. It failed to open there before.
+- The plugin works with DDU-UR10-Vision 0.1.0 as well; only the text search fix needs 0.2.0.
+
+**Important**
+- The Mac version was tested on GitHub's Macs without starting Rhino (DESIGN.md 8.2). A whole definition in Rhino, a real
+  controller and a real phone on a Mac have not been tried yet.
+- Simulation and code generation only are verified. Real robot and gripper operation must be commissioned on site.
+
+---
+
 # DDU-UR10 0.1.0 – release notes (draft, not published)
 
 Grasshopper components for DDU's two UR10 CB3 cells (Ginger, Fred) with a SCHUNK EGH 80 gripper.

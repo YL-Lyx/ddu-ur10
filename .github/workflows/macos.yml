@@ -3,7 +3,8 @@
 #    packages (no Rhino installed), and checks their contents.
 # 2. macOS, Rhino 8 and 9, Apple and Intel: installs both with Rhino's own Yak, compares every call of the plugin with the
 #    libraries inside Rhino for Mac, and runs the tests that need no Rhino window with the packaged files, on Rhino's own
-#    .NET. Then every vision model is downloaded and run, and compared with the numbers of a Windows run.
+#    .NET. Then every vision model is downloaded and run, and compared with the numbers of a Windows run. On Apple
+#    processors a small app also opens the plugin's windows and menus and draws its components; the pictures are kept.
 # Rhino is only unpacked, never started: no licence and no account. Nothing is published.
 name: macOS
 
@@ -33,6 +34,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}   # the commit in release-record.json
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
@@ -158,6 +161,22 @@ jobs:
           curl -fsSL --retry 3 -o picture.jpg https://raw.githubusercontent.com/open-mmlab/mmpose/v1.3.2/tests/data/coco/000000000785.jpg
           # Without DDU_UR10_VISION_RUNTIME: the plugin itself has to find the installed DDU-UR10-Vision package.
           env -u DOTNET_ROOT -u DDU_UR10_VISION_RUNTIME "$RHINO_DOTNET" "$VISION_TESTS" numbers picture.jpg --download
+      - name: Windows, menus and drawing
+        if: always() && steps.tests.outcome == 'success' && matrix.cpu == 'Apple'
+        run: |
+          # The Mac workload fits SDK 9. Its packages come from nuget.org; the repository itself has no package source.
+          cp -R tests/DDU.UR10.MacUi "$RUNNER_TEMP/ui" && cd "$RUNNER_TEMP/ui"
+          echo '{ "sdk": { "version": "9.0.100", "rollForward": "latestFeature" } }' > global.json
+          dotnet workload install macos --skip-sign-check --source https://api.nuget.org/v3/index.json | tail -1
+          dotnet build -v minimal -p:Nullable=enable -p:ImplicitUsings=enable -p:RestoreSources=https://api.nuget.org/v3/index.json
+          "$(ls "$PWD"/bin/Debug/net9.0-macos/*/*.app/Contents/MacOS/*)" "$DDU_UR10_PLUGIN_DIR" "$RHINO_LIBS" "$GRASSHOPPER_LIBS" "$ROBOTS_LIBS" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.tests.outcome == 'success' && matrix.cpu == 'Apple'
+        with:
+          name: pictures-rhino${{ matrix.rhino }}
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 30
       - name: The source compiles against Rhino for Mac
         if: always() && steps.tests.outcome == 'success'
         run: |

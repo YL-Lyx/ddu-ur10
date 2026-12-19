@@ -48,7 +48,9 @@ public static class ModelRuntime
         catch (Exception e) when (IsOutOfMemory(e) && e is not ModelUnavailableException)
         {
             var m = ModelCatalog.Find(modelId);
-            throw new ModelUnavailableException($"Not enough GPU memory for {m?.Title ?? modelId}. Close other models or programs, or switch this component to CPU.");
+            throw new ModelUnavailableException(OperatingSystem.IsWindows()
+                ? $"Not enough GPU memory for {m?.Title ?? modelId}. Close other models or programs, or switch this component to CPU."
+                : $"Not enough memory for {m?.Title ?? modelId}. Close other models or programs.");
         }
     }
 

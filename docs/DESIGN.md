@@ -428,10 +428,13 @@ plugin hands OpenCV grey pixels instead of a JPEG, so no picture decoder of Open
      libraries of Rhino for Mac, as is every macOS function it calls (`tests/DDU.UR10.MacCheck`);
    - the Core and Vision tests run with the installed DLLs on Rhino's own .NET; the relay is started by its script;
    - a stand-in for the DualSense (`tests/DDU.UR10.Core.Tests/Mac/fakepad.c`) is read, unplugged and plugged in again;
-   - all nine vision models are downloaded by the plugin and run on one picture; 35 numbers must be as on Windows.
+   - all nine vision models are downloaded by the plugin and run on one picture; 35 numbers must be as on Windows;
+   - a small Mac app (`tests/DDU.UR10.MacUi`) makes and draws every component, reads its menu, opens the plugin's windows
+     and checks the colours of the preview pictures, with the libraries inside Rhino for Mac. The pictures are kept as the
+     artifacts `pictures-rhino8` and `pictures-rhino9`.
 
-Rhino itself is not started there, because it needs a licence: windows, menus, drawing on the canvas, a real controller
-and a real phone still need a person at a Mac (`docs/release/TESTER_KIT.md`, section Mac).
+Rhino itself is not started there, because it needs a licence: solving a definition, the geometry in the viewport, a real
+controller and a real phone still need a person at a Mac (`docs/release/TESTER_KIT.md`, section Mac).
 
 macOS 15 and later ask once whether Rhino may use the local network; without it every robot connection fails with "no
 route". The other questions macOS asks are in `docs/release/INSTALL.md`, section 2.
