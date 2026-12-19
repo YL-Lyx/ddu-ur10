@@ -4,7 +4,8 @@
 // against Apple's headers, so their parameters are checked too. Every other device goes to the real IOKit.
 //   clang -dynamiclib -arch arm64 -arch x86_64 -o fakepad.dylib fakepad.c -framework CoreFoundation -framework IOKit
 //   DYLD_INSERT_LIBRARIES=fakepad.dylib DDU_UR10_TEST_PAD=1 dotnet DDU.UR10.Core.Tests.dll PadReaderTests
-// 250 USB reports per second. After FAKEPAD_UNPLUG_AFTER seconds of sending it is unplugged, and is back one second later.
+// 250 USB reports per second, fewer on a busy Mac. After FAKEPAD_UNPLUG_AFTER reports in one connection it is unplugged,
+// and is back one second later.
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/hid/IOHIDLib.h>
@@ -23,9 +24,9 @@ static void *reportContext, *removalContext;
 static uint8_t *buffer;
 static CFIndex bufferSize;
 static io_iterator_t fresh;              // the list that has not shown the pad yet
-static CFAbsoluteTime backAt, unplugAt;
+static CFAbsoluteTime backAt;
 static int unpluggedOnce;
-static uint32_t count;
+static uint32_t count, sent, unplugAfter;
 
 static int isPad(IOHIDDeviceRef d) { return device && (CFTypeRef)d == device; }
 
@@ -75,14 +76,14 @@ static void registerRemoval(IOHIDDeviceRef d, IOHIDCallback callback, void *cont
 }
 
 static void tick(CFRunLoopTimerRef t, void *info) {
-  CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-  if (unplugAt && now >= unplugAt && !unpluggedOnce) {
-    unpluggedOnce = 1; backAt = now + 1;
+  if (unplugAfter && sent >= unplugAfter && !unpluggedOnce) {
+    unpluggedOnce = 1; backAt = CFAbsoluteTimeGetCurrent() + 1;
     CFRunLoopTimerInvalidate(t);
     if (onRemoved) onRemoved(removalContext, kIOReturnSuccess, (void *)device);
     return;
   }
   if (!onReport || bufferSize < 64) return;
+  sent++;
   memset(buffer, 0, 64);
   uint32_t time = ++count * 12000;       // the pad's own clock, a third of a microsecond per step: 4 ms
   buffer[0] = 1;                         // report ID; USB layout
@@ -96,7 +97,8 @@ static void tick(CFRunLoopTimerRef t, void *info) {
 static void schedule(IOHIDDeviceRef d, CFRunLoopRef loop, CFStringRef mode) {
   if (!isPad(d)) { IOHIDDeviceScheduleWithRunLoop(d, loop, mode); return; }
   const char *after = getenv("FAKEPAD_UNPLUG_AFTER");
-  unplugAt = after && !unpluggedOnce ? CFAbsoluteTimeGetCurrent() + atof(after) : 0;
+  unplugAfter = after ? (uint32_t)atoi(after) : 0;
+  sent = 0;
   timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0.004, 0, 0, tick, NULL);
   CFRunLoopAddTimer(loop, timer, mode);
 }

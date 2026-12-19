@@ -62,7 +62,7 @@ public static class PadReaderTests
         if (Environment.GetEnvironmentVariable("DDU_UR10_TEST_PAD") != "1") { Console.WriteLine("    (needs a controller: DDU_UR10_TEST_PAD=1)"); return; }
         using var reader = new PadReader();
         reader.Start();
-        for (int i = 0; i < 50 && reader.Stats.Accepted < 200; i++) Thread.Sleep(100);
+        Until(20, () => reader.Stats.Accepted >= 200);
         var s = reader.Stats;
         Console.WriteLine($"    {reader.Device}: {s.Accepted} reports, {s.RateHz:0} per second, largest gap {s.MaxGapMs:0.0} ms, rejected {s.Rejected}; {reader.LastError}");
         Assert.True(s.Accepted >= 200, "reports arrive");
@@ -73,10 +73,10 @@ public static class PadReaderTests
         var state = reader.Latest!;
         Assert.True(Math.Abs(state.LeftX - PadState.Stick(200)) < 1e-9 && state.LeftX > 0.2 && state.LeftY == 0 && state.RightX == 0, $"sticks {state.LeftX:0.00} {state.LeftY:0.00} {state.RightX:0.00}");
         Assert.Equal("Cross", string.Join(",", state.PressedButtons()));
-        Assert.True(Until(5, () => reader.Latest is null), "no state is kept after the controller was unplugged");
+        Assert.True(Until(30, () => reader.Latest is null), "no state is kept after the controller was unplugged");
         Assert.True(Until(5, () => reader.LastError is not null), "says what happened");
         Console.WriteLine("    unplugged: " + reader.LastError);
-        Assert.True(Until(8, () => reader.Status == PadReaderStatus.Reading && reader.Latest is not null), "reads again after it was plugged in");
+        Assert.True(Until(15, () => reader.Status == PadReaderStatus.Reading && reader.Latest is not null), "reads again after it was plugged in");
         var s2 = reader.Stats;
         Console.WriteLine($"    plugged in again: {s2.Accepted} reports, rejected {s2.Rejected}");
 

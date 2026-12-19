@@ -151,7 +151,7 @@ jobs:
         run: |
           clang -Wall -Werror -dynamiclib -o fakepad.dylib tests/DDU.UR10.Core.Tests/Mac/fakepad.c -framework CoreFoundation -framework IOKit
           # Rhino's dotnet does not take inserted libraries; the one of the SDK does.
-          DDU_UR10_TEST_PAD=1 FAKEPAD_UNPLUG_AFTER=3 DYLD_INSERT_LIBRARIES="$PWD/fakepad.dylib" "$DOTNET_ROOT/dotnet" "$CORE_TESTS" PadReaderTests
+          DDU_UR10_TEST_PAD=1 FAKEPAD_UNPLUG_AFTER=750 DYLD_INSERT_LIBRARIES="$PWD/fakepad.dylib" "$DOTNET_ROOT/dotnet" "$CORE_TESTS" PadReaderTests
       - name: Vision tests
         if: always() && steps.tests.outcome == 'success'
         run: env -u DOTNET_ROOT "$RHINO_DOTNET" "$VISION_TESTS"
