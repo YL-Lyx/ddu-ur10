@@ -1,0 +1,67 @@
+name: Verify Mac Yak distribution
+on:
+  push:
+    branches: [verify/mac-yak-030]
+    paths: [.github/workflows/verify-mac-yak.yml]
+permissions:
+  contents: read
+env:
+  SOURCE: https://test.yak.rhino3d.com
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rhino: 8, os: macos-15 }
+          - { rhino: 8, os: macos-15-intel }
+          - { rhino: 9, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unpack Rhino
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o rhino.dmg "https://www.rhino3d.com/www-api/download/direct?slug=rhino-for-mac/${{ matrix.rhino }}/latest"
+          hdiutil attach rhino.dmg -nobrowse -readonly -quiet -mountpoint "$RUNNER_TEMP/rhino"
+          app="$(ls -d "$RUNNER_TEMP"/rhino/*.app | head -1)"
+          libs="$app/Contents/Frameworks/RhCore.framework/Versions/Current/Resources"
+          case "$(uname -m)" in arm64) dotnet="$libs/dotnet/arm64/dotnet" ;; *) dotnet="$libs/dotnet/x86_64/dotnet" ;; esac
+          echo "$app: $(defaults read "$app/Contents/Info" CFBundleShortVersionString)"
+          ls -d "$libs/ManagedPlugIns/GrasshopperPlugin.rhp" "$dotnet" "$app/Contents/Resources/bin/yak"
+          {
+            echo "YAK=$app/Contents/Resources/bin/yak"
+            echo "RHINO_LIBS=$libs"
+            echo "GRASSHOPPER_LIBS=$libs/ManagedPlugIns/GrasshopperPlugin.rhp"
+            echo "RHINO_DOTNET=$dotnet"
+          } >> "$GITHUB_ENV"
+      - name: Discover and install from the network with Rhino Yak
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -m
+          "$YAK" search --source "$SOURCE" DDU-UR10 | tee hits.txt
+          grep -i 'DDU-UR10 (0.3.0' hits.txt
+          grep -i 'DDU-UR10-Vision (0.2.0' hits.txt
+          "$YAK" install robots 2.4.6
+          "$YAK" install --source "$SOURCE" ddu-ur10-vision
+          "$YAK" install --source "$SOURCE" ddu-ur10
+          "$YAK" list
+          root="$HOME/Library/Application Support/McNeel/Rhinoceros/packages/${{ matrix.rhino }}.0"
+          folder() { find "$root" -type f -name "$1" -exec dirname {} \; | head -1; }
+          plugin=$(folder DDU_UR10.gha)
+          vision=$(folder DDU.UR10.Vision.Onnx.dll)
+          robots=$(folder Robots.gha)
+          echo "$plugin | $vision | $robots"
+          test "$(basename "$plugin")" = 0.3.0
+          test "$(basename "$vision")" = 0.2.0
+          test -f "$robots/Robots.dll"
+          for arch in arm64 x64; do
+            for lib in libonnxruntime libOpenCvSharpExtern; do
+              file="$vision/osx-$arch/$lib.dylib"
+              test -s "$file"
+              file "$file"
+            done
+          done
+          dotnet run --project tests/DDU.UR10.MacCheck -- "$plugin" "$RHINO_LIBS" "$GRASSHOPPER_LIBS" "$robots"
