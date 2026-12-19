@@ -23,7 +23,8 @@ still gets security fixes), **tested** (this release ran there, with evidence).
 | Rhino 9 · Windows 11 x64 | yes | yes | `…-rh9_0-win.yak` planned (net10.0) | no Rhino 9, no .NET 10 SDK; Robots has no Rhino 9 package | **BLOCKED** (R01, R02) |
 | Rhino 9 · Windows 10 | **no** (excluded by McNeel) | no | none | — | **EXCLUDED**: never promised |
 | Windows on ARM | Rhino 9 only | — | managed files AnyCPU; relay apphost x64 (emulated) | — | **NOT QUALIFIED** (separate lane) |
-| macOS · Rhino 8 and 9 for Mac | yes | yes | none yet | automatic check set up, no result yet; never opened in Rhino on a Mac | **IN PROGRESS** (DESIGN 8.2) |
+| Rhino 8.31+ for Mac · Apple and Intel | yes | yes | `ddu-ur10-0.3.0-rh8_31-mac.yak`, `ddu-ur10-vision-0.2.0-any-mac.yak` (built, not published) | installed with Rhino's Yak and tested without Rhino's window on GitHub's Macs (DESIGN 8.2); never opened in Rhino on a Mac | **PARTIAL** – needs a person at a Mac (TESTER_KIT, section Mac) |
+| Rhino 9 for Mac · Apple | yes | yes | the same files; Rhino 9's Yak installs them | as above, without the vision models | **PARTIAL** – as above; Robots has no Rhino 9 package of its own |
 | Rhino 7, Grasshopper 2, Rhino.Inside, remote/VM sessions | — | — | none | — | **OUT OF SCOPE** |
 
 Robots: 2.4.6 tested (only Rhino 8 distribution exists). Robots 1.x: refused with a message. Missing Robots: plain

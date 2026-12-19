@@ -289,6 +289,7 @@ public static class CertificateTests
     [Test]
     public static void ContextLeavesTheWindowsCertificateStoresAlone()
     {
+        if (!OperatingSystem.IsWindows()) { Console.WriteLine("    (Windows only)"); return; }
         int before = StoredCameraCas();
         string dir = TempDir();
         try

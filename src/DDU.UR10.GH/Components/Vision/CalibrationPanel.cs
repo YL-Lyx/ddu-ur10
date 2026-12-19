@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Windows.Forms;
 using DDU.UR10.Core.Kinematics;
+using DDU.UR10.Core.Os;
 using DDU.UR10.GH.Bridge;
 using DDU.UR10.Vision;
 using DDU.UR10.Vision.Calibration;
@@ -205,7 +206,7 @@ public sealed class CalibrateCameraComponent : ModelComponent
             }
         }
         string text = string.Create(CultureInfo.InvariantCulture, $"worst view {view.ErrorPx:0.00} px, {used.Count} views");
-        using var font = new Font("Segoe UI", Math.Max(10, bmp.Width / 30f), FontStyle.Bold, GraphicsUnit.Pixel);
+        using var font = new Font(OsShell.UiFont, Math.Max(10, bmp.Width / 30f), FontStyle.Bold, GraphicsUnit.Pixel);
         g.FillRectangle(Brushes.Black, 0, 0, bmp.Width, font.Height + 8);
         g.DrawString(text, font, Brushes.White, 6, 4);
         return bmp;
@@ -362,7 +363,7 @@ public sealed class MeasureWorkSurfaceComponent : ModelComponent
         using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float w = Math.Max(2, bmp.Width / 300f);
-        using var font = new Font("Segoe UI", Math.Max(10, bmp.Width / 40f), FontStyle.Bold, GraphicsUnit.Pixel);
+        using var font = new Font(OsShell.UiFont, Math.Max(10, bmp.Width / 40f), FontStyle.Bold, GraphicsUnit.Pixel);
         var views = r.Surface?.Tags.ToDictionary(t => t.Id, t => t.Views) ?? [];
         foreach (var t in r.Sightings[k])
         {

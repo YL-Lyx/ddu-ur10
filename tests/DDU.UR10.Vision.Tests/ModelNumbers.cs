@@ -131,17 +131,18 @@ static class ModelNumbers
             return 0;
         }
         var kept = JsonSerializer.Deserialize<Dictionary<string, Value>>(File.ReadAllText(KeptFile))!;
-        int wrong = 0;
+        int wrong = 0, compared = 0;
         foreach (var (name, want) in kept)
         {
             if (only is not null && !name.StartsWith(only + " ", StringComparison.Ordinal)) continue;
             bool ok = found.TryGetValue(name, out var v) && Math.Abs(v.Number - want.Number) <= want.Tolerance;
+            compared++;
             if (!ok) wrong++;
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"  {(ok ? "same" : "DIFFERENT")}  {name}: {v?.Number.ToString(CultureInfo.InvariantCulture) ?? "missing"} (Windows {want.Number}, tolerance {want.Tolerance:0.###})"));
         }
-        Console.WriteLine($"{kept.Count - wrong} of {kept.Count} numbers as on Windows");
-        return wrong == 0 ? 0 : 1;
+        Console.WriteLine($"{compared - wrong} of {compared} numbers as on Windows");
+        return wrong == 0 && compared > 0 ? 0 : 1;
     }
 
     /// <summary>All missing models, with the plugin's own downloader.</summary>

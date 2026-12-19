@@ -8,7 +8,7 @@ Grasshopper plugin for DDU's two UR10 CB3 robots (Ginger, Fred):
 - an Agent Connector: Rhino, Grasshopper and the robot as MCP tools for Claude or Codex (desktop or command line).
   Place it, right-click → Connect Claude Desktop (once), choose Access (DESIGN.md section 14).
 
-Yak package `DDU-UR10`, Grasshopper tab "DDU UR10". See the [native Robots workflow](docs/teleop_test.md) for the current ports and startup behavior. Design: [docs/DESIGN.md](docs/DESIGN.md) (teleop, packaging),
+For Rhino 8.31 or later on Windows and Mac: [installation](docs/release/INSTALL.md). Yak package `DDU-UR10`, Grasshopper tab "DDU UR10". See the [native Robots workflow](docs/teleop_test.md) for the current ports and startup behavior. Design: [docs/DESIGN.md](docs/DESIGN.md) (teleop, packaging),
 [docs/vision/](docs/vision/) (camera). Trying the teleop components in Rhino: [docs/teleop_test.md](docs/teleop_test.md).
 
 ## Layout
@@ -43,8 +43,9 @@ dotnet run --project tests/DDU.UR10.Vision.Tests
 dotnet run --project tests/DDU.UR10.GH.Smoke
 ```
 
-On a Mac, build `src/DDU.UR10.GH` and `src/DDU.UR10.Robots` (against Rhino 8 for Mac) and run the Core and Vision tests; the
-whole solution and the smoke test need Windows. GitHub checks both systems on every pull request (`.github/workflows/macos.yml`).
+On a Mac (.NET SDK 9 or later), build `src/DDU.UR10.GH` and `src/DDU.UR10.Robots` (against Rhino 8 for Mac) and run the Core
+and Vision tests; the whole solution and the smoke test need Windows. What ships for the Mac is also built on Windows.
+GitHub builds the Mac packages and tests them on Macs on every pull request (`.github/workflows/macos.yml`, DESIGN.md 8.2).
 
 The plugin lands in `artifacts/plugin/Debug/` (`DDU_UR10.gha` + its DLLs). To load it in Grasshopper during
 development, add that folder in Grasshopper: File → Special Folders → Developer Settings → Library folders.
@@ -55,7 +56,8 @@ development, add that folder in Grasshopper: File → Special Folders → Develo
 - No NuGet packages and no third-party DLLs. `NuGet.config` has no package sources, so a build never downloads anything.
 - No internet access at runtime.
 - Numbers that become text use InvariantCulture. Data goes to `%APPDATA%\DDU_UR10\` (roaming user data) or
-  `%LOCALAPPDATA%\DDU_UR10\` (logs, keys, machine-specific data), never the package folder or OneDrive.
+  `%LOCALAPPDATA%\DDU_UR10\` (logs, keys, machine-specific data), never the package folder or OneDrive. On a Mac both are
+  `~/Library/Application Support/DDU_UR10/`.
 
 ## SCHUNK EGH 80 in Robots 2.4.6
 

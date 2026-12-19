@@ -8,6 +8,12 @@ public static class OsShell
     /// <summary>The program <see cref="EditText"/> opens, for menus and messages.</summary>
     public static string TextEditor => OperatingSystem.IsMacOS() ? "TextEdit" : "Notepad";
 
+    /// <summary>A keyboard shortcut as this system writes it: Ctrl+E or Cmd+E.</summary>
+    public static string Shortcut(string key) => (OperatingSystem.IsMacOS() ? "Cmd+" : "Ctrl+") + key;
+
+    /// <summary>A plain interface font that this system has.</summary>
+    public static string UiFont => OperatingSystem.IsMacOS() ? "Helvetica Neue" : "Segoe UI";
+
     /// <summary>Shows a folder in Explorer or Finder; creates it when it is missing.</summary>
     public static void OpenFolder(string folder)
     {

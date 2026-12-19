@@ -282,7 +282,8 @@ Sending a program to 30002 replaces the running one.
 ## 6. Controller
 
 **No driver needed:** Windows 10 / 11's built-in HID driver recognises the DualSense over USB and Bluetooth, with no
-admin rights.
+admin rights. On macOS the same reports come through IOKit, also built in (`MacHid.cs`); everything after the raw report
+is the same code.
 
 **Reading (changed after the review):**
 - **Only raw HID drives the arm.** winmm is for diagnosis only: it cannot tell "data frozen" from "stick held". After a
@@ -368,7 +369,7 @@ The lightbar is not a safety indicator, because Steam and other software change 
 | CI | every build checks the produced file names (so nothing ships as `any-any`) and load-tests under `/netcore-8` and `/netcore-10` |
 | Offline install | docs: drag the .yak into Rhino, or `yak install <file>`; labs can use a local package source |
 | Duplicate install | if both a Package Manager install and a manual copy in Libraries are found, ask the user to delete the manual one |
-| System requirements | Windows 10 / 11 + Rhino 8 (Rhino 8 does not support ARM, Remote Desktop or VMs); Rhino 9: officially Windows 11 only, x64 emulation on ARM. Rhino 7 is not supported; the description says so. **macOS** (decided 2026-12-18): the same net8.0 build is meant to run in Rhino 8 and 9 for Mac; in progress, see 8.2 |
+| System requirements | Windows 10 / 11 + Rhino 8 (Rhino 8 does not support ARM, Remote Desktop or VMs); Rhino 9: officially Windows 11 only, x64 emulation on ARM. Rhino 7 is not supported; the description says so. **macOS** (decided 2026-12-18): the same net8.0 build, as its own package for Rhino 8.31+ for Mac, Apple and Intel, see 8.2 |
 | Notes for IT | publisher, install location, why HID access is needed. Ports: **teleop is outbound only**, all to 192.168.1.x (RTDE 30004, script 30002, read-only 30011, Dashboard 29999, Modbus 502 to the TURCK). **The phone camera needs inbound** TCP 8443 (8444–8450 if taken), local subnet only; on managed PCs IT may have to add this one rule. The local API on 127.0.0.1:8791 is loopback only and off by default (see docs/vision/CAMERA.md). Optional: outbound HTTPS to the project's model address when a user downloads a vision model; not needed when the models are imported from the DDU shared drive |
 | Code repository | outside OneDrive (`C:\dev\ddu-ur10`, git): build folders inside OneDrive get locked by sync |
 
@@ -401,24 +402,39 @@ Consequences and approach:
   - So the camera part must not initiate connections outside 192.168.1.x either, and the hub itself serves all of the
     phone page's content. The only exception is a vision model download that the user starts (see 8.1).
 
-### 8.2 macOS (in progress, not released)
+### 8.2 macOS
 
-One net8.0 build serves both systems. Rhino for Mac brings its own `System.Windows.Forms` and `System.Drawing.Common`; on
-Windows .NET supplies them. The published package stays `win` until the plugin has been tested in Rhino on a real Mac.
+One net8.0 build serves both systems: it is compiled on Windows, and the same DLLs go into the `win` and the `mac` package.
+Rhino for Mac brings its own `System.Windows.Forms` and `System.Drawing.Common`; on Windows .NET supplies them.
 
-| Part | macOS today |
+| Part | On a Mac |
 |---|---|
-| Cell, simulation, robot connection, gripper, phone camera | same code; not yet tried in Rhino on a Mac |
-| UR Teleop (DualSense) | says it needs Windows: the reader uses the Windows HID driver |
-| Agent Connector | runs, but connecting the desktop apps is switched off: the relay is a Windows program |
-| DDU-UR10-Vision (object detection, calibration) | says it has no macOS version yet |
+| Cell, simulation, robot connection, gripper, recorder | same code |
+| UR Teleop (DualSense) | IOKit instead of the Windows HID driver, read only, opened shared. A pad is recognised again by connection and serial number (or USB port) |
+| Phone camera | same code; the adapter names (Wi-Fi, iPhone USB, Internet Sharing) come from System Configuration. No firewall rule to add: macOS asks by itself |
+| Pictures (JPEG, PNG, resizing) | Image I/O and Core Graphics instead of GDI+, without colour management, so the models see the same pixels |
+| Agent Connector | the relay is a .NET DLL started by `/bin/sh relay.sh`, which looks for the .NET of the running Rhino, then for Rhino 8 and 9 in Applications, then for an installed .NET. Claude Desktop gets an extension for macOS; Codex and Claude Code get `/bin/sh` with the script as argument |
+| DDU-UR10-Vision | its own Mac package: ONNX Runtime 1.23.2 (the last one for Intel Macs) on the processor, and OpenCV; libraries for Apple and Intel in `osx-arm64` and `osx-x64` |
+| Data | `~/Library/Application Support/DDU_UR10` |
 
-`.github/workflows/macos.yml` checks every pull request and `main`: it builds on Windows, looks up every Rhino, Grasshopper,
-Robots, Windows Forms and System.Drawing call of that build in Rhino 8 and 9 for Mac (`tests/DDU.UR10.MacCheck`), runs the
-Core and Vision tests on macOS and compiles the plugin there. It does not start Rhino, so windows, menus and drawing still
-need a person at a Mac.
+**OpenCV on Intel Macs.** The library of OpenCvSharp for Intel is linked against Homebrew's libavif, which hardly any Mac
+has, and macOS then refuses to load it. `packaging/vision/build.ps1` makes that link optional (2 + 21 bytes), and the
+plugin hands OpenCV grey pixels instead of a JPEG, so no picture decoder of OpenCV is used on a Mac.
 
-macOS 15 and later ask once whether Rhino may use the local network; without it every robot connection fails with "no route".
+**Checks.** `.github/workflows/macos.yml` runs on every pull request and on `main`:
+1. Windows: both Mac packages are built with the release scripts and their contents are checked.
+2. On Macs with Rhino 8 (Apple and Intel) and Rhino 9 (Apple): Rhino's own Yak installs Robots and both packages. Then
+   - every Rhino, Grasshopper, Robots, Windows Forms and System.Drawing call of the installed plugin is looked up in the
+     libraries of Rhino for Mac, as is every macOS function it calls (`tests/DDU.UR10.MacCheck`);
+   - the Core and Vision tests run with the installed DLLs on Rhino's own .NET; the relay is started by its script;
+   - a stand-in for the DualSense (`tests/DDU.UR10.Core.Tests/Mac/fakepad.c`) is read, unplugged and plugged in again;
+   - all nine vision models are downloaded by the plugin and run on one picture; 35 numbers must be as on Windows.
+
+Rhino itself is not started there, because it needs a licence: windows, menus, drawing on the canvas, a real controller
+and a real phone still need a person at a Mac (`docs/release/TESTER_KIT.md`, section Mac).
+
+macOS 15 and later ask once whether Rhino may use the local network; without it every robot connection fails with "no
+route". The other questions macOS asks are in `docs/release/INSTALL.md`, section 2.
 
 ---
 
@@ -581,6 +597,9 @@ The component menu has one item per app. Each says what it changes before anythi
 | Connect Claude Code… | shows the command `claude mcp add --scope user ddu-ur10 -- <relay>`; OK runs it (an older entry is removed first). Without Claude Code on the PC the command goes to the clipboard |
 | Manual setup (copy) | all three setups as text, for other MCP apps |
 | New token, Open the agent folder | as named |
+
+On a Mac the files are in `~/Library/Application Support/DDU_UR10/agent` and `~/.codex/config.toml`, and Finder takes the
+place of Explorer. `<relay>` is `/bin/sh <folder>/relay/relay.sh` there.
 
 The extension and the Codex and Claude Code entries all start the relay; the relay finds the running connector.
 

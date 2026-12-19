@@ -47,7 +47,7 @@ public sealed class AgentConnectorComponent : GH_Component
         : base("Agent Connector", "Agent",
             "Lets an AI agent in Claude or Codex use Rhino, this Grasshopper document and the robot, on this computer only. " +
             "Right-click > Connect Claude Desktop, Codex or Claude Code (once). Access sets what the agent may do. " +
-            "Ctrl+E (Disable) switches it off.",
+            OsShell.Shortcut("E") + " (Disable) switches it off.",
             DDU_UR10Info.Tab, "Agent")
     {
     }
@@ -60,7 +60,7 @@ public sealed class AgentConnectorComponent : GH_Component
     {
         p.AddTextParameter("Access", "Access",
             "Read: the agent looks at Rhino, Grasshopper and the robot. Edit: it may also change this Grasshopper document " +
-            "(Ctrl+Z undoes). Robot (confirm): it may also move the robot; you approve every move in Rhino. Robot (direct): " +
+            "(" + OsShell.Shortcut("Z") + " undoes). Robot (confirm): it may also move the robot; you approve every move in Rhino. Robot (direct): " +
             "moves run at once (asked once, until Rhino closes). Cell limits, speed cap and the controller stop always apply.",
             GH_ParamAccess.item, "Read");
         p.AddGenericParameter("Session", "Session",
@@ -235,7 +235,7 @@ public sealed class AgentConnectorComponent : GH_Component
         string access = Effective switch
         {
             AccessLevel.Read => "Read: looks at Rhino, Grasshopper and the robot",
-            AccessLevel.Edit => "Edit: may also change this Grasshopper document (Ctrl+Z undoes)",
+            AccessLevel.Edit => $"Edit: may also change this Grasshopper document ({OsShell.Shortcut("Z")} undoes)",
             AccessLevel.RobotConfirm => "Robot (confirm): may also move the robot; you approve each move",
             _ => "Robot (direct): may also move the robot without asking",
         };
@@ -249,7 +249,7 @@ public sealed class AgentConnectorComponent : GH_Component
         McpCall? last;
         lock (logGate) last = calls.Count > 0 ? calls[^1] : null;
         if (last is not null) sb.AppendLine(Args.Inv($"Last call: {last.Utc.ToLocalTime():HH:mm:ss} {last.Tool}: {OneLine(last.Summary)}"));
-        sb.Append("Off: Ctrl+E (Disable).");
+        sb.Append("Off: " + OsShell.Shortcut("E") + " (Disable).");
         return sb.ToString();
     }
 
@@ -642,11 +642,11 @@ internal static class AgentService
             // A solution that started before Ctrl+E may still be running on another thread (hosts without a UI thread,
             // such as headless Rhino.Inside, run tool calls and their solutions on server threads): it must not start
             // the server again after Disable.
-            if (c.SwitchedOff) return "Agent Connector: disabled (Ctrl+E). Enable it to start again.";
+            if (c.SwitchedOff) return $"Agent Connector: disabled ({OsShell.Shortcut("E")}). Enable it to start again.";
             if (owner is not null && !ReferenceEquals(owner, c))
             {
                 string where = owner.OnPingDocument()?.DisplayName ?? "another document";
-                return $"Another Agent Connector ({where}) already runs. Disable that one first (Ctrl+E).";
+                return $"Another Agent Connector ({where}) already runs. Disable that one first ({OsShell.Shortcut("E")}).";
             }
             var s = server ??= Build();
             if (!s.Running)

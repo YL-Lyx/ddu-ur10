@@ -71,7 +71,7 @@ public static class PadReaderTests
 
         // The stand-in holds the left stick to the right and presses Cross; it is unplugged and comes back.
         var state = reader.Latest!;
-        Assert.True(state.LeftX > 0.4 && state.LeftY == 0 && state.RightX == 0, $"sticks {state.LeftX:0.00} {state.LeftY:0.00} {state.RightX:0.00}");
+        Assert.True(Math.Abs(state.LeftX - PadState.Stick(200)) < 1e-9 && state.LeftX > 0.2 && state.LeftY == 0 && state.RightX == 0, $"sticks {state.LeftX:0.00} {state.LeftY:0.00} {state.RightX:0.00}");
         Assert.Equal("Cross", string.Join(",", state.PressedButtons()));
         Assert.True(Until(5, () => reader.Latest is null), "no state is kept after the controller was unplugged");
         Assert.True(Until(5, () => reader.LastError is not null), "says what happened");

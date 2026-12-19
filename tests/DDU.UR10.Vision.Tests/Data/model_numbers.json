@@ -1,0 +1,142 @@
+{
+  "body 0 x": {
+    "Number": 363.75,
+    "Tolerance": 3
+  },
+  "body 0 y": {
+    "Number": 89.5833,
+    "Tolerance": 3
+  },
+  "body 10 x": {
+    "Number": 305.4167,
+    "Tolerance": 3
+  },
+  "body 10 y": {
+    "Number": 177.0833,
+    "Tolerance": 3
+  },
+  "body 15 x": {
+    "Number": 470,
+    "Tolerance": 3
+  },
+  "body 15 y": {
+    "Number": 356.25,
+    "Tolerance": 3
+  },
+  "body 16 x": {
+    "Number": 401.25,
+    "Tolerance": 3
+  },
+  "body 16 y": {
+    "Number": 343.75,
+    "Tolerance": 3
+  },
+  "body 9 x": {
+    "Number": 451.25,
+    "Tolerance": 3
+  },
+  "body 9 y": {
+    "Number": 170.8333,
+    "Tolerance": 3
+  },
+  "depth 10 %": {
+    "Number": 0.6357,
+    "Tolerance": 0.019072265624999998
+  },
+  "depth 50 %": {
+    "Number": 1.167,
+    "Tolerance": 0.035009765625
+  },
+  "depth 90 %": {
+    "Number": 2.1208,
+    "Tolerance": 0.06362350702285767
+  },
+  "depth metric 10 %": {
+    "Number": 1.9062,
+    "Tolerance": 0.05718724966049194
+  },
+  "depth metric 50 %": {
+    "Number": 4.0225,
+    "Tolerance": 0.12067571640014647
+  },
+  "depth metric 90 %": {
+    "Number": 17.685,
+    "Tolerance": 0.5305497550964355
+  },
+  "hand mean score": {
+    "Number": 0.2301,
+    "Tolerance": 0.03
+  },
+  "match agree": {
+    "Number": 688,
+    "Tolerance": 68.8
+  },
+  "match scale": {
+    "Number": 1.0003,
+    "Tolerance": 0.01
+  },
+  "match turn": {
+    "Number": 9.9786,
+    "Tolerance": 0.3
+  },
+  "objects bottom": {
+    "Number": 392.7558,
+    "Tolerance": 3
+  },
+  "objects class": {
+    "Number": 1,
+    "Tolerance": 0
+  },
+  "objects left": {
+    "Number": 280.4947,
+    "Tolerance": 3
+  },
+  "objects mask": {
+    "Number": 28764,
+    "Tolerance": 862.92
+  },
+  "objects right": {
+    "Number": 502.0224,
+    "Tolerance": 3
+  },
+  "objects score": {
+    "Number": 0.9548,
+    "Tolerance": 0.02
+  },
+  "objects top": {
+    "Number": 43.2601,
+    "Tolerance": 3
+  },
+  "segment iou": {
+    "Number": 0.9438,
+    "Tolerance": 0.04
+  },
+  "segment mask": {
+    "Number": 27575,
+    "Tolerance": 1103
+  },
+  "text bottom": {
+    "Number": 395.5574,
+    "Tolerance": 5
+  },
+  "text class": {
+    "Number": 0,
+    "Tolerance": 0
+  },
+  "text left": {
+    "Number": 302.7218,
+    "Tolerance": 5
+  },
+  "text right": {
+    "Number": 507.9271,
+    "Tolerance": 5
+  },
+  "text score": {
+    "Number": 0.1366,
+    "Tolerance": 0.04
+  },
+  "text top": {
+    "Number": 43.1963,
+    "Tolerance": 5
+  }
+}

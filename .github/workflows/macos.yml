@@ -156,7 +156,8 @@ jobs:
         if: always() && steps.tests.outcome == 'success' && matrix.rhino == 8
         run: |
           curl -fsSL --retry 3 -o picture.jpg https://raw.githubusercontent.com/open-mmlab/mmpose/v1.3.2/tests/data/coco/000000000785.jpg
-          env -u DOTNET_ROOT "$RHINO_DOTNET" "$VISION_TESTS" numbers picture.jpg --download
+          # Without DDU_UR10_VISION_RUNTIME: the plugin itself has to find the installed DDU-UR10-Vision package.
+          env -u DOTNET_ROOT -u DDU_UR10_VISION_RUNTIME "$RHINO_DOTNET" "$VISION_TESTS" numbers picture.jpg --download
       - name: The source compiles against Rhino for Mac
         if: always() && steps.tests.outcome == 'success'
         run: |
